@@ -2231,6 +2231,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
         }
       }
       current->second.parent = parent;
+      SyncCliHoldOf(from);
       extension_windows_.MembershipChanged();
       return true;
     }
@@ -2258,7 +2259,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
       hosted_[target].profile_name = source_profile_name;
     }
     hosted_[target].owner_key = key;
-    SyncCliHold(target, hosted_[target]);
+    SyncCliHoldOf(target);
     return true;
   }
 
@@ -2310,11 +2311,14 @@ class LinuxAppHost : public BrowserCollectionObserver,
   }
 
   static void OnCliHoldChanged(content::WebContents* contents, bool) {
-    LinuxAppHost& host = TheHost();
-    Browser* browser = host.library_stopped_ ? nullptr : host.BrowserOf(contents);
-    auto found = browser ? host.hosted_.find(browser) : host.hosted_.end();
-    if (found != host.hosted_.end()) {
-      host.SyncCliHold(browser, found->second);
+    TheHost().SyncCliHoldOf(TheHost().BrowserOf(contents));
+  }
+
+  void SyncCliHoldOf(Browser* browser) {
+    auto found =
+        browser && !library_stopped_ ? hosted_.find(browser) : hosted_.end();
+    if (found != hosted_.end() && browser->GetTabStripModel()->count() > 0) {
+      SyncCliHold(browser, found->second);
     }
   }
 
@@ -2412,10 +2416,8 @@ class LinuxAppHost : public BrowserCollectionObserver,
     ++hosted.focus_generation;
     if (IsRunningOnWayland()) {
       HideWaylandPage(browser, !hosted.app_owned_placement || reparent_to_root);
-      return;
-    }
-    const uint32_t xid = X11WindowOf(browser);
-    if (xid != 0 && (!hosted.app_owned_placement || reparent_to_root)) {
+    } else if (const uint32_t xid = X11WindowOf(browser);
+               xid != 0 && (!hosted.app_owned_placement || reparent_to_root)) {
       HideX11PageWindow(xid, reparent_to_root);
     }
     if (!reparent_to_root) {
@@ -2843,11 +2845,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
         found->second.window == attachment.window &&
         found->second.generation == attachment.generation) {
       app_attached_pages_.erase(found);
-      Browser* browser = HostedBrowserWithSurface(*view);
-      auto hosted = browser ? hosted_.find(browser) : hosted_.end();
-      if (hosted != hosted_.end()) {
-        SyncCliHold(browser, hosted->second);
-      }
+      SyncCliHoldOf(HostedBrowserWithSurface(*view));
     }
   }
 
@@ -3907,6 +3905,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
     if (change.type() == TabStripModelChange::kReplaced) {
       const auto* replace = change.GetReplace();
       ReplaceTabContents(browser, replace->old_contents, replace->new_contents);
+      SyncCliHoldOf(browser);
       return;
     }
     if (change.type() == TabStripModelChange::kInserted) {
@@ -3940,6 +3939,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
                 }
               },
               base::Unretained(this)));
+      SyncCliHoldOf(browser);
     }
   }
 
