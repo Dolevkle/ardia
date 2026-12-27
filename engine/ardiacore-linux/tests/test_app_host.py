@@ -1253,6 +1253,7 @@ class LinuxAppHost : public TabStripModelObserver {
   Browser* OwnerOf(TabStripModel* m) const { for (const auto& [b, h] : hosted_) if (&b->strip == m) return b; return nullptr; }
   void HidePage(Browser*, HostedBrowser& h, bool) { h.shown.clear(); }
   void NoteOpenedTab(Browser*, TabStripModel*, content::WebContents*, int, bool) {}
+  void ReleaseTabsInApp(TabStripModel*) {}
   void InvalidateWeakPtrsForTest() { weak_factory_.InvalidateWeakPtrs(); }
   void RegisterTab(Browser* b, content::WebContents* c, const std::string& k, bool shown) {
     b->strip.tabs.push_back(c); core_.tabs[k] = c; hosted_[b]; AttachTab(c, k);
