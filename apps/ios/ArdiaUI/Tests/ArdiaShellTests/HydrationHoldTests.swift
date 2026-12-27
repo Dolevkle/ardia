@@ -165,6 +165,18 @@ struct HydrationHoldTests {
     #expect(model.selectedTab?.id == "restored")
   }
 
+  @Test(arguments: [false, true], [false, true])
+  func `Tabs comes back after a relaunch only when there are tabs`(slowCore: Bool, hasTabs: Bool) {
+    let core = OpeningCore(tabs: hasTabs ? [restoredTab] : [])
+    if !slowCore { core.finishOpening() }
+    let model = model(core)
+    model.restore(ShellRestoration(surface: .deck, sheet: nil, onboardingStep: nil))
+    model.handle(.resync)
+    core.finishOpening()
+    model.handle(.resync)
+    #expect(model.shell.surface == (hasTabs ? .deck : .start))
+  }
+
   @Test func `an empty core releases the hold on resync and shows the start page`() {
     let core = OpeningCore()
     let model = model(core)
