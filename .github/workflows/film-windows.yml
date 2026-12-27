@@ -12,7 +12,7 @@ jobs:
   film:
     name: Film ${{ matrix.side }}
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 215
     strategy:
       fail-fast: false
       matrix:
@@ -85,7 +85,9 @@ jobs:
           }
       - name: Film
         shell: pwsh
-        run: scripts/windows/film-gpui.ps1 -App "$env:RUNNER_TEMP/app" -Plan film-windows/plan.json -Scenario film-windows/scenario.txt -Side $env:SIDE -Out "$env:RUNNER_TEMP/film" -EngineHash $env:ENGINE_HASH -Extension "$env:EXTENSION"
+        run: |
+          $server = Start-Process node -ArgumentList "film-windows/server.mjs" -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/server.log"
+          scripts/windows/film-gpui.ps1 -App "$env:RUNNER_TEMP/app" -Plan film-windows/plan.json -Scenario film-windows/scenario.txt -Side $env:SIDE -Out "$env:RUNNER_TEMP/film" -EngineHash $env:ENGINE_HASH -Extension "$env:EXTENSION"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
