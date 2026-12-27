@@ -296,12 +296,12 @@ public final class AppModel {
   }
 
   private func close(_ id: String, by mover: Mover, after first: CoreTabAction?) {
-    let previous = tabs.selectedId
+    let previous = tabs
     do {
       if let first { tabs = try core.apply(first, nowMs: wallClockMs()) }
       tabs = try core.apply(.close(id: id), nowMs: wallClockMs())
-      send(.tabsChanged(selectedHasPage: tabs.selected?.hasPage == true, hasTabs: !tabs.tabs.isEmpty), by: mover)
-      followSelection(from: previous)
+      send(.tabsChanged(selectedHasPage: tabs.selected?.hasPage == true, lostLastTab: tabs.lostLastTab(since: previous)), by: mover)
+      followSelection(from: previous.selectedId)
     } catch {
       reportStorage(error)
     }
@@ -574,10 +574,10 @@ public final class AppModel {
   private func reloadTabs() {
     let next = core.tabsSnapshot()
     guard next != tabs else { return }
-    let previous = tabs.selectedId
+    let previous = tabs
     tabs = next
-    send(.tabsChanged(selectedHasPage: next.selected?.hasPage == true, hasTabs: !next.tabs.isEmpty), by: .app)
-    followSelection(from: previous)
+    send(.tabsChanged(selectedHasPage: next.selected?.hasPage == true, lostLastTab: next.lostLastTab(since: previous)), by: .app)
+    followSelection(from: previous.selectedId)
   }
 
   public func listen() async {
@@ -620,7 +620,7 @@ public final class AppModel {
       }
       if restoredSurface == .deck, tabs.tabs.isEmpty {
         restoredSurface = nil
-        send(.tabsChanged(selectedHasPage: false, hasTabs: false), by: .app)
+        send(.tabsChanged(selectedHasPage: false, lostLastTab: true), by: .app)
       }
     }
     guard hydrationPending, tabs.revision > 0 || !tabs.tabs.isEmpty else { return }

@@ -29,10 +29,10 @@ struct ShellStateTests {
 
   @Test func `losing the selected page returns browsing to start but leaves the deck`() {
     var browsing = ShellState(surface: .browsing)
-    browsing.handle(.tabsChanged(selectedHasPage: false, hasTabs: true))
+    browsing.handle(.tabsChanged(selectedHasPage: false, lostLastTab: false))
     #expect(browsing.surface == .start)
     var deck = ShellState(surface: .deck)
-    deck.handle(.tabsChanged(selectedHasPage: false, hasTabs: true))
+    deck.handle(.tabsChanged(selectedHasPage: false, lostLastTab: false))
     #expect(deck.surface == .deck)
   }
 
@@ -41,7 +41,7 @@ struct ShellStateTests {
     var state = ShellState(surface: surface)
     if searching { state.handle(.openSearch(SearchSession(anchor: nil))) }
     let search = state.search
-    state.handle(.tabsChanged(selectedHasPage: false, hasTabs: false))
+    state.handle(.tabsChanged(selectedHasPage: false, lostLastTab: true))
     #expect(state.surface == .start)
     #expect(state.search == search)
   }

@@ -177,6 +177,22 @@ struct HydrationHoldTests {
     #expect(model.shell.surface == (hasTabs ? .deck : .start))
   }
 
+  @Test(arguments: [false, true])
+  func `Tabs opened with no tabs stays when the core reports there are still none`(afterStartup: Bool) throws {
+    let core = OpeningCore()
+    if afterStartup { core.finishOpening() }
+    let model = model(core)
+    if afterStartup { model.handle(.resync) }
+    model.send(.openDeck)
+    let opened = try core.base.apply(.open(url: restoredTab.url, isPrivate: false, fromAnotherApp: false), nowMs: 1)
+    _ = try core.base.apply(.close(id: try #require(opened.selectedId)), nowMs: 2)
+    core.finishOpening()
+    model.handle(.resync)
+    #expect(model.tabs.revision == core.tabsRevision)
+    #expect(model.tabs.tabs.isEmpty)
+    #expect(model.shell.surface == .deck)
+  }
+
   @Test func `an empty core releases the hold on resync and shows the start page`() {
     let core = OpeningCore()
     let model = model(core)
