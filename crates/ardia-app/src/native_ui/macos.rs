@@ -129,9 +129,10 @@ fn drawn_symbol(name: &str) -> Option<Retained<NSImage>> {
         glyph.svg().as_bytes(),
         DRAWN_SYMBOL_SIDE as u32 * DRAWN_SYMBOL_SCALE,
     )?;
+    let drawn = premultiplied_image(pixels)?;
     let image = NSImage::initWithCGImage_size(
         NSImage::alloc(),
-        &premultiplied_image(pixels)?,
+        &drawn,
         NSSize::new(DRAWN_SYMBOL_SIDE, DRAWN_SYMBOL_SIDE),
     );
     image.setTemplate(true);
