@@ -86,6 +86,10 @@ struct BrowserWindowInterface {
   TabStripModel* GetTabStripModel() { return &model; }
 };
 using Browser = BrowserWindowInterface;
+struct BrowserCollectionObserver {
+  virtual ~BrowserCollectionObserver() = default;
+  virtual void OnBrowserCreated(BrowserWindowInterface*) = 0;
+};
 
 struct DesktopTabObserver;
 namespace content {
@@ -147,7 +151,7 @@ struct LinuxPageChannel {
   static LinuxPageChannel* FromWebContents(content::WebContents* c) { return &All()[c]; }
   void LetGo() { ++let_go; }
 };
-struct LinuxAppHost : TabStripModelObserver {
+struct LinuxAppHost : TabStripModelObserver, BrowserCollectionObserver {
   struct HostedBrowser { std::string owner_key, shown; };
   std::map<Browser*, HostedBrowser> hosted_;
   DesktopHostCore core_;
@@ -322,11 +326,11 @@ int main() {
       const int page = rest % 2, step = rest % kMoves / 2;
       const bool was_alive = world.pages[page].alive;
       const int offered = world.host.offered;
-      const bool in_app = was_alive && DesktopHostCore::BrowserOf(&world.pages[page])->type == Browser::TYPE_APP;
+      const Browser* target = step == kFirstWindow ? world.first : step == kSecondWindow ? world.second : nullptr;
+      const bool returns = was_alive && left[page] && target && DesktopHostCore::BrowserOf(&world.pages[page]) != target;
       world.Do(page, step);
       if (was_alive && (step == kOldApp || step == kNewApp || step == kAppBornWithTab)) left[page] = true;
       if (step == kSidebarCloses && left[page]) assert(world.pages[page].alive == was_alive);
-      const bool returns = in_app && (step == kFirstWindow || step == kSecondWindow);
       assert(world.host.offered == offered + returns);
       moved_back += returns;
       world.Check(left);
