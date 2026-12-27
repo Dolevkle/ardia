@@ -1,0 +1,4 @@
+2 download
+2 quit
+4 state
+1 read

@@ -1,0 +1,360 @@
+diff --git b/crates/ardia-content-rules/src/compile_guard.rs a/crates/ardia-content-rules/src/compile_guard.rs
+index c65faf1deac..d51d1b9ff31 100644
+--- b/crates/ardia-content-rules/src/compile_guard.rs
++++ a/crates/ardia-content-rules/src/compile_guard.rs
+@@ -22,49 +22,6 @@ pub fn next_attempt(earlier: Option<&CompileMarker>, key: &str) -> Option<Compil
+     })
+ }
+ 
+-#[derive(Debug, PartialEq, Eq)]
+-pub enum Start {
+-    Mark(CompileMarker),
+-    Marked,
+-    GiveUp,
+-}
+-
+-#[derive(Debug, Default)]
+-pub struct Guard {
+-    earlier: Option<CompileMarker>,
+-    compiling: Option<String>,
+-}
+-
+-impl Guard {
+-    pub fn new(earlier: Option<CompileMarker>) -> Self {
+-        Self {
+-            earlier,
+-            compiling: None,
+-        }
+-    }
+-
+-    pub fn start(&mut self, key: &str) -> Start {
+-        if self.compiling(key) {
+-            return Start::Marked;
+-        }
+-        let Some(attempt) = next_attempt(self.earlier.as_ref(), key) else {
+-            return Start::GiveUp;
+-        };
+-        self.earlier = Some(attempt.clone());
+-        self.compiling = Some(key.to_owned());
+-        Start::Mark(attempt)
+-    }
+-
+-    pub fn compiling(&self, key: &str) -> bool {
+-        self.compiling.as_deref() == Some(key)
+-    }
+-
+-    pub fn finished(&mut self, key: &str) {
+-        self.compiling.take_if(|compiling| compiling == key);
+-        self.earlier.take_if(|earlier| earlier.key == key);
+-    }
+-}
+-
+ pub fn read(base: &Path) -> Option<CompileMarker> {
+     std::fs::read(base.join(MARKER_FILE))
+         .ok()
+@@ -113,33 +70,6 @@ mod tests {
+         assert_eq!(next_attempt(Some(&second), "k"), None);
+     }
+ 
+-    #[test]
+-    fn one_run_marks_a_key_once_however_many_lists_it_compiles() {
+-        let first = next_attempt(None, "k").expect("first attempt");
+-        let mut guard = Guard::default();
+-        assert_eq!(guard.start("k"), Start::Mark(first.clone()));
+-        assert_eq!(guard.start("k"), Start::Marked);
+-        assert!(guard.compiling("k") && !guard.compiling("other"));
+-        let mut relaunched = Guard::new(Some(first));
+-        assert!(!relaunched.compiling("k"));
+-        assert!(matches!(relaunched.start("k"), Start::Mark(again) if again.attempts == 2));
+-    }
+-
+-    #[test]
+-    fn a_key_that_kept_crashing_stays_given_up_until_it_compiles() {
+-        let crashed = CompileMarker {
+-            key: "k".into(),
+-            attempts: MOST_UNFINISHED_ATTEMPTS,
+-        };
+-        let mut guard = Guard::new(Some(crashed));
+-        assert_eq!(guard.start("k"), Start::GiveUp);
+-        assert_eq!(guard.start("k"), Start::GiveUp);
+-        guard.finished("other");
+-        assert_eq!(guard.start("k"), Start::GiveUp);
+-        guard.finished("k");
+-        assert!(matches!(guard.start("k"), Start::Mark(fresh) if fresh.attempts == 1));
+-    }
+-
+     #[test]
+     fn markers_survive_a_relaunch_and_clear_only_for_their_key() {
+         let dir = tempfile::tempdir().expect("temp dir");
+diff --git b/crates/ardia-webkit/src/content_rules/mac.rs a/crates/ardia-webkit/src/content_rules/mac.rs
+index 9c31357f3d6..12d8da7ca37 100644
+--- b/crates/ardia-webkit/src/content_rules/mac.rs
++++ a/crates/ardia-webkit/src/content_rules/mac.rs
+@@ -137,7 +137,7 @@ struct Blocker {
+     user_files: Option<UserFiles>,
+     begin_waiting: bool,
+     user_edited: bool,
+-    compile_guard: compile_guard::Guard,
++    compile_marker: Option<CompileMarker>,
+     helper_ends: Option<CompileMarker>,
+ }
+ 
+@@ -265,7 +265,7 @@ fn begin() {
+ 
+ fn finish_begin(b: &mut Blocker, files: UserFiles) {
+     load_settings(b);
+-    b.compile_guard = compile_guard::Guard::new(files.compile_marker);
++    b.compile_marker = files.compile_marker;
+     b.bundled = b.rules_directory.as_deref().and_then(Bundled::read);
+     if b.base.is_some() {
+         if !b.user_edited {
+@@ -798,20 +798,32 @@ fn compile(rulesets: Vec<String>, wanted: String) {
+         finish_loading(wanted, None);
+         return;
+     };
++    let Some(attempt) = with(|b| compile_guard::next_attempt(b.compile_marker.as_ref(), &wanted))
++    else {
++        log::warn!("[blocker] skipping WebKit rules {wanted}: earlier compiles never finished");
++        with(|b| b.last_error = Some(compile_guard::GAVE_UP.into()));
++        finish_loading(wanted, None);
++        return;
++    };
++    let base = with(|b| {
++        b.compile_marker = Some(attempt.clone());
++        b.base.clone()
++    });
+     let started = Instant::now();
+     let user = with(|b| user_filters::user_key(&b.user, b.rejected_user.as_ref()).1);
+     let carried = crate::counted::carried();
+     std::thread::spawn(move || {
+         let _counting = carried.enter();
++        if let Some(base) = base {
++            compile_guard::write(&base, &attempt);
++        }
+         let encoded = assemble(&rulesets, &directory, &user);
+         on_main(move || compile_lists(rulesets, wanted, encoded, started, user));
+     });
+ }
+ 
+ fn compile_again(rulesets: Vec<String>, wanted: String) {
+-    if with(|b| b.compile_guard.compiling(&wanted)) {
+-        compile_finished(&wanted);
+-    }
++    compile_finished(&wanted);
+     let ended = with(|b| {
+         b.helper_ends = compile_guard::next_attempt(b.helper_ends.as_ref(), &wanted);
+         b.helper_ends.as_ref().map(|ends| ends.attempts)
+@@ -831,7 +843,12 @@ fn compile_again(rulesets: Vec<String>, wanted: String) {
+ 
+ fn compile_finished(wanted: &str) {
+     let base = with(|b| {
+-        b.compile_guard.finished(wanted);
++        if b.compile_marker
++            .as_ref()
++            .is_some_and(|marker| marker.key == wanted)
++        {
++            b.compile_marker = None;
++        }
+         b.base.clone()
+     });
+     if let Some(base) = base {
+diff --git b/crates/ardia-webkit/src/content_rules/mac/compiling.rs a/crates/ardia-webkit/src/content_rules/mac/compiling.rs
+index 88ecfbc7b7d..b23db9a41b8 100644
+--- b/crates/ardia-webkit/src/content_rules/mac/compiling.rs
++++ a/crates/ardia-webkit/src/content_rules/mac/compiling.rs
+@@ -6,7 +6,6 @@ use objc2::runtime::AnyObject;
+ use objc2::{class, msg_send};
+ use objc2_foundation::NSDate;
+ 
+-use super::compile_guard::{self, Start};
+ use super::helper::{Helper, Outcome};
+ use super::submission::{self, Gather};
+ use super::{
+@@ -19,7 +18,6 @@ use super::{
+ pub(super) enum Failure {
+     Refused(String),
+     Ended,
+-    GaveUp,
+ }
+ 
+ impl fmt::Display for Failure {
+@@ -27,7 +25,6 @@ impl fmt::Display for Failure {
+         f.write_str(match self {
+             Self::Refused(problem) => problem,
+             Self::Ended => "WebKit stopped while it was compiling the content rules",
+-            Self::GaveUp => compile_guard::GAVE_UP,
+         })
+     }
+ }
+@@ -59,38 +56,8 @@ fn compile_here(store: &WKContentRuleListStore, name: &str, json: &str, answer:
+     };
+ }
+ 
+-fn compile_in_the_app(
+-    store: Retained<WKContentRuleListStore>,
+-    key: Option<String>,
+-    name: String,
+-    json: String,
+-    answer: Answer,
+-) {
+-    let start = key.map_or(Start::Marked, |key| with(|b| b.compile_guard.start(&key)));
+-    let marker = match start {
+-        Start::GiveUp => return answer(Err(Failure::GaveUp)),
+-        Start::Mark(marker) => Some(marker),
+-        Start::Marked => None,
+-    };
+-    let Some((marker, base)) = marker.zip(with(|b| b.base.clone())) else {
+-        return compile_here(&store, &name, &json, answer);
+-    };
+-    let held = SendBox((store, answer));
+-    let carried = crate::counted::carried();
+-    std::thread::spawn(move || {
+-        let _counting = carried.enter();
+-        compile_guard::write(&base, &marker);
+-        on_main(move || {
+-            let held = held;
+-            let (store, answer) = held.0;
+-            compile_here(&store, &name, &json, answer);
+-        });
+-    });
+-}
+-
+ fn look_up_stored(
+     store: Retained<WKContentRuleListStore>,
+-    key: Option<String>,
+     name: String,
+     json: String,
+     answer: Answer,
+@@ -101,7 +68,7 @@ fn look_up_stored(
+         Ok(list) => answer(Ok(list)),
+         Err(problem) => {
+             log::warn!("[blocker] a compiled WebKit rule list didn't load: {problem}");
+-            compile_in_the_app(store, key, name, json, answer);
++            compile_here(&store, &name, &json, answer);
+         }
+     });
+     unsafe {
+@@ -151,16 +118,14 @@ pub(super) fn compiler_in(
+ 
+ pub(super) struct Compiler {
+     store: Retained<WKContentRuleListStore>,
+-    key: Option<String>,
+     helper: Option<Helper>,
+ }
+ 
+ impl Compiler {
+-    pub(super) fn new(store: Retained<WKContentRuleListStore>, key: Option<String>) -> Self {
++    pub(super) fn new(store: Retained<WKContentRuleListStore>) -> Self {
+         let folder = with(|b| b.base.as_ref().map(|base| base.join("Store")));
+         Self {
+             store,
+-            key,
+             helper: folder.map(Helper::start),
+         }
+     }
+@@ -173,21 +138,18 @@ impl Compiler {
+     ) {
+         let answer: Answer = Box::new(answer);
+         let Some(helper) = &self.helper else {
+-            return compile_in_the_app(self.store.clone(), self.key.clone(), name, json, answer);
++            return compile_here(&self.store, &name, &json, answer);
+         };
+         let held = SendBox((self.store.clone(), answer));
+-        let key = self.key.clone();
+         helper.compile(name.clone(), json, move |outcome| {
+             on_main(move || {
+                 let held = held;
+                 let (store, answer) = held.0;
+                 match outcome {
+-                    Outcome::Stored(json) => look_up_stored(store, key, name, json, answer),
++                    Outcome::Stored(json) => look_up_stored(store, name, json, answer),
+                     Outcome::Refused(problem) => answer(Err(Failure::Refused(problem))),
+                     Outcome::Ended => answer(Err(Failure::Ended)),
+-                    Outcome::Unavailable(json) => {
+-                        compile_in_the_app(store, key, name, json, answer);
+-                    }
++                    Outcome::Unavailable(json) => compile_here(&store, &name, &json, answer),
+                 }
+             });
+         });
+@@ -215,7 +177,7 @@ pub(super) fn compile_lists(
+     let total = encoded.len();
+     let names = Rc::new(identifiers(&wanted, total));
+     let gather = Gather::new(total);
+-    let compiler = Rc::new(Compiler::new(store, Some(wanted.clone())));
++    let compiler = Rc::new(Compiler::new(store));
+     let submit = move |index: usize, json: String, finished: submission::Submission| {
+         let gather = gather.clone();
+         let wanted = wanted.clone();
+@@ -242,14 +204,6 @@ pub(super) fn compile_lists(
+                 compile_again(rulesets.to_vec(), wanted);
+                 return;
+             }
+-            if matches!(gather.borrow().failure, Some(Failure::GaveUp)) {
+-                log::warn!(
+-                    "[blocker] skipping WebKit rules {wanted}: earlier compiles never finished"
+-                );
+-                with(|b| b.last_error = Some(Failure::GaveUp.to_string()));
+-                finish_loading(wanted, None);
+-                return;
+-            }
+             compile_finished(&wanted);
+             let ms = started.elapsed().as_secs_f64() * 1000.0;
+             with(|b| b.last_compile_ms = ms);
+diff --git b/crates/ardia-webkit/src/content_rules/mac/isolation.rs a/crates/ardia-webkit/src/content_rules/mac/isolation.rs
+index 7c252eaf6cc..a759d88cea4 100644
+--- b/crates/ardia-webkit/src/content_rules/mac/isolation.rs
++++ a/crates/ardia-webkit/src/content_rules/mac/isolation.rs
+@@ -73,7 +73,6 @@ impl Isolation {
+                 Ok(_) => true,
+                 Err(Failure::Refused(_)) => false,
+                 Err(Failure::Ended) => return self.step_again(),
+-                Err(Failure::GaveUp) => return (self.give_up)(),
+             };
+             self.search.borrow_mut().record(range, compiled);
+             self.step();
+@@ -86,7 +85,7 @@ impl Isolation {
+             return (self.give_up)();
+         }
+         self.compiler
+-            .replace(Rc::new(Compiler::new(self.store.clone(), None)));
++            .replace(Rc::new(Compiler::new(self.store.clone())));
+         self.step();
+     }
+ }
+@@ -143,7 +142,7 @@ pub(super) fn isolate_uncompiled(rules: Vec<NetworkRule>, error: String, wanted:
+         finish_loading(wanted.clone(), None);
+     });
+     Rc::new(Isolation {
+-        compiler: RefCell::new(Rc::new(Compiler::new(store.clone(), None))),
++        compiler: RefCell::new(Rc::new(Compiler::new(store.clone()))),
+         store,
+         search: RefCell::new(Bisect::new(rules.len())),
+         checks: Cell::new(0),
+diff --git b/crates/ardia-webkit/src/content_rules/mac/submission.rs a/crates/ardia-webkit/src/content_rules/mac/submission.rs
+index 40a0f6f2f89..de62b1f3128 100644
+--- b/crates/ardia-webkit/src/content_rules/mac/submission.rs
++++ a/crates/ardia-webkit/src/content_rules/mac/submission.rs
+@@ -19,12 +19,7 @@ impl Gather {
+     }
+ 
+     pub(super) fn failed(&mut self, failure: Failure) {
+-        let weight = |failure: &Failure| match failure {
+-            Failure::Refused(_) => 1,
+-            Failure::Ended => 2,
+-            Failure::GaveUp => 3,
+-        };
+-        if weight(&failure) > self.failure.as_ref().map_or(0, weight) {
++        if self.failure.is_none() || failure == Failure::Ended {
+             self.failure = Some(failure);
+         }
+     }
+@@ -90,8 +85,6 @@ mod tests {
+             (vec![refused("a"), Failure::Ended], Failure::Ended),
+             (vec![Failure::Ended, refused("a")], Failure::Ended),
+             (vec![refused("a"), refused("b")], refused("a")),
+-            (vec![Failure::Ended, Failure::GaveUp], Failure::GaveUp),
+-            (vec![Failure::GaveUp, Failure::Ended], Failure::GaveUp),
+         ] {
+             let gather = Gather::new(failures.len());
+             for failure in failures {

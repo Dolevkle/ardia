@@ -1,0 +1,31 @@
+setting warnBeforeQuitting true
+wait 2
+note A slow download starts from a small local server, whose window is in front
+key win+r
+wait 2
+type powershell -c "$l=[Net.HttpListener]::new();$l.Prefixes.Add('http://localhost:81/');$l.Start();$r=$l.GetContext().Response;$r.ContentType='application/x';$r.SendChunked=1;$b=[byte[]]::new(9999);for(;;){$r.OutputStream.Write($b,0,9999);sleep -m 99}"
+key enter
+wait 5
+open http://localhost:81/slow.bin
+wait 4
+control downloads.list {}
+shot download-runs
+note ardia quit
+control quit {}
+wait 5
+state after ardia quit
+shot after-quit
+note Cancel keeps the download
+click 633,386
+wait 3
+control downloads.list {}
+state after Cancel
+shot after-cancel
+note ardia quit again, then Exit
+control quit {}
+wait 4
+shot asks-again
+click 554,386
+wait 5
+state after Exit
+shot at-the-end

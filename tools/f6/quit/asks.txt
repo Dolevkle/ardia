@@ -1,0 +1,14 @@
+0 say A file downloads and a terminal is in front
+4 download
+2 terminal
+0 say ardia quit
+5 run-quit
+1 state
+0 say Cancel keeps the download
+3 click-at 453,427
+1 state
+0 say ardia quit again, then Quit
+2 terminal-again
+4 run-quit
+4 click-at 645,427
+2 state

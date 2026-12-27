@@ -1,0 +1,11 @@
+0 say A letter that isn't sent yet
+5 letter
+0 say The terminal is in front
+2 terminal
+0 say ardia quit
+5 run-quit
+1 state
+0 say The terminal is in front again, and ardia quit once more
+2 terminal-again
+4 run-quit
+1 state

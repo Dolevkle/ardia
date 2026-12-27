@@ -1,0 +1,68 @@
+diff --git a/crates/ardia-app/tests/macos_harnesses/webkit_native.rs b/crates/ardia-app/tests/macos_harnesses/webkit_native.rs
+index fef19a7db41..77ef13e1917 100644
+--- a/crates/ardia-app/tests/macos_harnesses/webkit_native.rs
++++ b/crates/ardia-app/tests/macos_harnesses/webkit_native.rs
+@@ -1745,8 +1745,6 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
+ 
+     static LOSES_KEPT_PAGES: std::sync::atomic::AtomicBool =
+         std::sync::atomic::AtomicBool::new(false);
+-    static UNTIL_WEBKIT_CONFIRMS: std::sync::atomic::AtomicBool =
+-        std::sync::atomic::AtomicBool::new(false);
+     static OWN_DECISION: std::sync::OnceLock<objc2::runtime::Imp> = std::sync::OnceLock::new();
+ 
+     unsafe extern "C-unwind" fn decide_after_losing_kept_pages(
+@@ -1770,13 +1768,6 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
+         if !LOSES_KEPT_PAGES.swap(false, std::sync::atomic::Ordering::AcqRel) {
+             return unsafe { own(page, name, web, action, preferences, handler) };
+         }
+-        if !UNTIL_WEBKIT_CONFIRMS.swap(false, std::sync::atomic::Ordering::AcqRel) {
+-            unsafe extern "C" {
+-                fn notify_post(name: *const std::ffi::c_char) -> u32;
+-            }
+-            unsafe { notify_post(c"org.WebKit.lowMemory".as_ptr()) };
+-            return unsafe { own(page, name, web, action, preferences, handler) };
+-        }
+         let handler: Retained<AnyObject> = unsafe { msg_send![handler, copy] };
+         let kept = [page, web, action, preferences]
+             .map(|one| unsafe { Retained::retain(one) }.expect("an argument of the decision"));
+@@ -1816,11 +1807,6 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
+         LOSES_KEPT_PAGES.store(true, std::sync::atomic::Ordering::Release);
+     }
+ 
+-    fn lose_kept_pages_for_certain_at_the_next_decision() {
+-        UNTIL_WEBKIT_CONFIRMS.store(true, std::sync::atomic::Ordering::Release);
+-        lose_kept_pages_at_the_next_decision();
+-    }
+-
+     fn a_history_step_shows_its_page_after_webkit_lost_the_copy_it_kept(run: &mut Run, base: &str) {
+         type StepBy = fn(&TabId, &WKWebView);
+         let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+@@ -1864,15 +1850,17 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
+             let path = if forward { second } else { first };
+             let web = page::web_of(&tab).expect("an open page");
+             let target = history_entry(&web, if forward { 1 } else { -1 });
+-            pump(Duration::from_millis(300));
++            page::forget_lost_step_waits_for_test();
+             lose_kept_pages_at_the_next_decision();
+             let came = placed && arrives(path, &|| step(&tab, &web));
++            let lost = page::saw_lost_step_for_test();
+             let entry = history_entry(&web, 0);
+             placed = came
++                && lost
+                 && target.is_some()
+                 && entry.as_ref().map(Retained::as_ptr) == target.as_ref().map(Retained::as_ptr);
+             if !placed {
+-                eprintln!("{name}: came={came}, {}", load_state(&tab));
++                eprintln!("{name}: lost={lost}, came={came}, {}", load_state(&tab));
+             }
+             run.check(
+                 &format!("{name} shows its page after WebKit lost the copy it kept"),
+@@ -1900,7 +1888,7 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
+         let shown = page::document_count(&tab);
+         page::forget_lost_step_waits_for_test();
+         page::hold_lost_step_waits_for_test();
+-        lose_kept_pages_for_certain_at_the_next_decision();
++        lose_kept_pages_at_the_next_decision();
+         page::go_back(&tab);
+         let stuck = ready && wait(20, page::saw_lost_step_for_test);
+         page::stop(&tab);

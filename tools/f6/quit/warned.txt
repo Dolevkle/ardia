@@ -1,0 +1,7 @@
+0 say Ctrl+Shift+Q: Ardia asks before it quits
+3 key ctrl+shift+q
+0 say A terminal comes to the front before the question is answered
+3 terminal
+0 say ardia quit
+5 run-quit
+1 state

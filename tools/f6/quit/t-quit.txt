@@ -1,0 +1,11 @@
+3 download
+3 run-quit
+1 state
+1 click-at 645,427
+2 state
+2 state
+2 state
+2 state
+2 state
+2 state
+2 state

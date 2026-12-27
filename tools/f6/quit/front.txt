@@ -1,0 +1,16 @@
+2 state
+3 download
+0 say A download runs and a terminal is in front
+3 terminal
+2 state
+0 say ardia quit
+6 quit
+1 state
+2 read
+0 say ardia quit, a second time
+6 quit
+1 state
+2 read
+1 close-terminal
+1 state
+1 read

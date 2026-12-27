@@ -1,0 +1,7 @@
+2 download
+2 terminal
+2 quit
+4 state
+1 close-terminal
+2 state
+1 read

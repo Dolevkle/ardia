@@ -1,0 +1,193 @@
+diff --git a/crates/ardia-app/tests/macos_harnesses/webkit_native.rs b/crates/ardia-app/tests/macos_harnesses/webkit_native.rs
+index fef19a7db41..1465cbf65b8 100644
+--- a/crates/ardia-app/tests/macos_harnesses/webkit_native.rs
++++ b/crates/ardia-app/tests/macos_harnesses/webkit_native.rs
+@@ -1745,8 +1745,6 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
+ 
+     static LOSES_KEPT_PAGES: std::sync::atomic::AtomicBool =
+         std::sync::atomic::AtomicBool::new(false);
+-    static UNTIL_WEBKIT_CONFIRMS: std::sync::atomic::AtomicBool =
+-        std::sync::atomic::AtomicBool::new(false);
+     static OWN_DECISION: std::sync::OnceLock<objc2::runtime::Imp> = std::sync::OnceLock::new();
+ 
+     unsafe extern "C-unwind" fn decide_after_losing_kept_pages(
+@@ -1765,40 +1763,15 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
+             *mut AnyObject,
+             *mut AnyObject,
+         );
+-        let own = OWN_DECISION.get().expect("the page's own decision");
+-        let own: Decide = unsafe { std::mem::transmute(*own) };
+-        if !LOSES_KEPT_PAGES.swap(false, std::sync::atomic::Ordering::AcqRel) {
+-            return unsafe { own(page, name, web, action, preferences, handler) };
++        unsafe extern "C" {
++            fn notify_post(name: *const std::ffi::c_char) -> u32;
+         }
+-        if !UNTIL_WEBKIT_CONFIRMS.swap(false, std::sync::atomic::Ordering::AcqRel) {
+-            unsafe extern "C" {
+-                fn notify_post(name: *const std::ffi::c_char) -> u32;
+-            }
++        if LOSES_KEPT_PAGES.swap(false, std::sync::atomic::Ordering::AcqRel) {
+             unsafe { notify_post(c"org.WebKit.lowMemory".as_ptr()) };
+-            return unsafe { own(page, name, web, action, preferences, handler) };
+-        }
+-        let handler: Retained<AnyObject> = unsafe { msg_send![handler, copy] };
+-        let kept = [page, web, action, preferences]
+-            .map(|one| unsafe { Retained::retain(one) }.expect("an argument of the decision"));
+-        let decide: block2::RcBlock<dyn Fn()> = block2::RcBlock::new(move || {
+-            let [page, web, action, preferences] =
+-                kept.each_ref().map(|one| Retained::as_ptr(one).cast_mut());
+-            let handler = Retained::as_ptr(&handler).cast_mut();
+-            unsafe { own(page, name, web, action, preferences, handler) };
+-        });
+-        unsafe {
+-            let setup: Retained<AnyObject> = msg_send![web, configuration];
+-            let store: Retained<AnyObject> = msg_send![&*setup, websiteDataStore];
+-            let all: Retained<AnyObject> =
+-                msg_send![class!(WKWebsiteDataStore), allWebsiteDataTypes];
+-            let ever: Retained<AnyObject> = msg_send![class!(NSDate), distantPast];
+-            let _: () = msg_send![
+-                &*store,
+-                removeDataOfTypes: &*all,
+-                modifiedSince: &*ever,
+-                completionHandler: &*decide
+-            ];
+         }
++        let own = OWN_DECISION.get().expect("the page's own decision");
++        let own: Decide = unsafe { std::mem::transmute(*own) };
++        unsafe { own(page, name, web, action, preferences, handler) };
+     }
+ 
+     fn lose_kept_pages_at_the_next_decision() {
+@@ -1816,11 +1789,6 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
+         LOSES_KEPT_PAGES.store(true, std::sync::atomic::Ordering::Release);
+     }
+ 
+-    fn lose_kept_pages_for_certain_at_the_next_decision() {
+-        UNTIL_WEBKIT_CONFIRMS.store(true, std::sync::atomic::Ordering::Release);
+-        lose_kept_pages_at_the_next_decision();
+-    }
+-
+     fn a_history_step_shows_its_page_after_webkit_lost_the_copy_it_kept(run: &mut Run, base: &str) {
+         type StepBy = fn(&TabId, &WKWebView);
+         let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+@@ -1897,15 +1865,14 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
+         let first = opened && window.is_some() && wait(20, || settled_on("/strict"));
+         page::load(&tab, &format!("{base}/theme"));
+         let ready = first && wait(10, || settled_on("/theme"));
++        pump(Duration::from_millis(300));
+         let shown = page::document_count(&tab);
+-        page::forget_lost_step_waits_for_test();
+-        page::hold_lost_step_waits_for_test();
+-        lose_kept_pages_for_certain_at_the_next_decision();
++        lose_kept_pages_at_the_next_decision();
+         page::go_back(&tab);
+-        let stuck = ready && wait(20, page::saw_lost_step_for_test);
++        pump(Duration::from_millis(500));
++        let stuck = ready && services::page_loading(&tab);
+         page::stop(&tab);
+-        page::end_lost_step_waits_for_test();
+-        pump(Duration::from_secs(2));
++        pump(Duration::from_secs(5));
+         let stayed = page::document_count(&tab) == shown;
+         if !stuck || !stayed {
+             eprintln!("after Stop: stuck={stuck}, {}", load_state(&tab));
+diff --git a/crates/ardia-webkit/src/page/macos/lost_steps.rs b/crates/ardia-webkit/src/page/macos/lost_steps.rs
+index 9b1b1a6fb63..122a4d32031 100644
+--- a/crates/ardia-webkit/src/page/macos/lost_steps.rs
++++ b/crates/ardia-webkit/src/page/macos/lost_steps.rs
+@@ -1,6 +1,4 @@
+ use super::*;
+-#[cfg(not(any(test, feature = "test-hooks")))]
+-use crate::content_rules::on_main_after as look_later;
+ use crate::page::lost_step::{PATIENCE_TO_START, Wait};
+ 
+ fn is(asked: &Retained<WKNavigation>, navigation: Option<&WKNavigation>) -> bool {
+@@ -74,7 +72,7 @@ fn watch_lost_step(delegate: &PageDelegate, wait: Option<Wait>) {
+     let tab = delegate.ivars().tab.borrow().clone();
+     if let (Some(tab), Some(Wait { ticket, seconds })) = (tab, wait) {
+         let generation = delegate.ivars().generation.get();
+-        look_later(seconds, move || {
++        crate::content_rules::on_main_after(seconds, move || {
+             if let Some(delegate) = delegate_of(&tab)
+                 && delegate.ivars().generation.get() == generation
+             {
+@@ -84,63 +82,6 @@ fn watch_lost_step(delegate: &PageDelegate, wait: Option<Wait>) {
+     }
+ }
+ 
+-#[cfg(any(test, feature = "test-hooks"))]
+-fn look_later(seconds: f64, look: impl FnOnce() + Send + 'static) {
+-    if let Some(look) = test_waits::note(seconds, Box::new(look)) {
+-        crate::content_rules::on_main_after(seconds, look);
+-    }
+-}
+-
+-#[cfg(any(test, feature = "test-hooks"))]
+-pub mod test_waits {
+-    use std::cell::RefCell;
+-
+-    type Look = Box<dyn FnOnce() + Send>;
+-
+-    #[derive(Default)]
+-    struct Waits {
+-        seen: Vec<f64>,
+-        held: Option<Vec<Look>>,
+-    }
+-
+-    thread_local! {
+-        static WAITS: RefCell<Waits> = RefCell::default();
+-    }
+-
+-    pub(super) fn note(seconds: f64, look: Look) -> Option<Look> {
+-        WAITS.with_borrow_mut(|waits| {
+-            waits.seen.push(seconds);
+-            match &mut waits.held {
+-                Some(held) => {
+-                    held.push(look);
+-                    None
+-                }
+-                None => Some(look),
+-            }
+-        })
+-    }
+-
+-    pub fn forget_lost_step_waits_for_test() {
+-        WAITS.with_borrow_mut(|waits| waits.seen.clear());
+-    }
+-
+-    pub fn saw_lost_step_for_test() -> bool {
+-        let to_show = crate::page::lost_step::PATIENCE_TO_SHOW;
+-        WAITS.with_borrow(|waits| waits.seen.contains(&to_show))
+-    }
+-
+-    pub fn hold_lost_step_waits_for_test() {
+-        WAITS.with_borrow_mut(|waits| waits.held = Some(Vec::new()));
+-    }
+-
+-    pub fn end_lost_step_waits_for_test() {
+-        let held = WAITS.with_borrow_mut(|waits| waits.held.take());
+-        for look in held.into_iter().flatten() {
+-            look();
+-        }
+-    }
+-}
+-
+ fn look_again(delegate: &PageDelegate, ticket: u64) {
+     let Some(web) = delegate.web() else {
+         return;
+diff --git a/crates/ardia-webkit/src/page/macos/mod.rs b/crates/ardia-webkit/src/page/macos/mod.rs
+index 12527e8e62f..25bad71dbe7 100644
+--- a/crates/ardia-webkit/src/page/macos/mod.rs
++++ b/crates/ardia-webkit/src/page/macos/mod.rs
+@@ -54,11 +54,6 @@ mod paint;
+ use paint::PaintMark;
+ 
+ pub(super) mod presentation {
+-    #[cfg(any(test, feature = "test-hooks"))]
+-    pub use super::lost_steps::test_waits::{
+-        end_lost_step_waits_for_test, forget_lost_step_waits_for_test,
+-        hold_lost_step_waits_for_test, saw_lost_step_for_test,
+-    };
+     pub use super::paint::PaintMark;
+     pub use super::{
+         DIALOG_FIELD_TAG, DIALOG_FIRST_BUTTON, any_web, current_url, drain_on_exit,
