@@ -155,11 +155,11 @@ struct PageBar: View {
   @ViewBuilder
   private var tabsMenu: some View {
     Button(String(localized: "New Tab"), systemImage: "plus", action: actions.newTab)
-    Button(String(localized: "New Incognito Tab"), systemImage: "eyes", action: actions.newIncognitoTab)
+    Button(action: actions.newIncognitoTab) { Label(String(localized: "New Incognito Tab"), symbol: ArdiaSymbol.eyes) }
     if !recentTabs.isEmpty {
       Divider()
       ForEach(recentTabs) { tab in
-        Button(tab.title, systemImage: tab.isPrivate ? "eyes" : "globe") { actions.selectTab(tab.id) }
+        Button { actions.selectTab(tab.id) } label: { Label(tab.title, symbol: tab.isPrivate ? ArdiaSymbol.eyes : "globe") }
       }
     }
     Divider()

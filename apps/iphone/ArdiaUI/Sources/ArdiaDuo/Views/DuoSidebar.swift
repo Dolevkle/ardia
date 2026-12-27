@@ -196,7 +196,7 @@ struct DuoSidebar: View {
       chosenIncognito = !on
       model.isIncognito = !on
     } label: {
-      IncognitoEyes(isOpen: on, size: DuoMetrics.sidebarRowIcon)
+      IncognitoEyes(isOpen: on, size: DuoMetrics.sidebarRowIcon, look: .system)
         .foregroundStyle(SemanticColor.text.scheme.style)
         .frame(width: DuoMetrics.hitTarget, height: DuoMetrics.hitTarget)
         .contentShape(.rect)
@@ -383,7 +383,7 @@ struct DuoSidebar: View {
         HStack(spacing: DuoMetrics.sidebarRowGap) {
           Group {
             if tab.isPrivate {
-              IncognitoEyes(size: DuoMetrics.sidebarRowIcon)
+              IncognitoEyes(size: DuoMetrics.sidebarRowIcon, look: .system)
             } else {
               Favicon(image: nil, pageURL: tab.url, isPrivate: tab.isPrivate, size: DuoMetrics.sidebarRowIcon)
             }

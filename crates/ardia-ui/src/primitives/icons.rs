@@ -52,7 +52,8 @@ icons! {
     Check => "checkmark", "<path d=\"M3.25 8.25 6.5 11.5l6.25-7\"/>";
     Warning => "exclamationmark.triangle", "<path d=\"M8 2.25 14.25 13.25H1.75Z\"/><path d=\"M8 6.25v3.25M8 11.4v.1\"/>";
     Pin => "pin", "<path d=\"M5.75 2.25h4.5M6.75 2.25v4L4.5 9h7l-2.25-2.75v-4M8 9v4.75\"/>";
-    Incognito => "eyeglasses", "<circle cx=\"4.5\" cy=\"9.5\" r=\"2.5\"/><circle cx=\"11.5\" cy=\"9.5\" r=\"2.5\"/><path d=\"M7 9.25c.65-.5 1.35-.5 2 0M2 9.25 3 5.5M14 9.25 13 5.5\"/>";
+    Incognito => "ardia.eyes", "<path d=\"M1.05 4.95C1.05 4.3 1.5 3.85 2.15 3.85H6.35C7 3.85 7.45 4.3 7.45 4.95V9A3.2 3.2 0 0 1 1.05 9ZM2 6.7a1.35 1.5 0 1 0 2.7 0a1.35 1.5 0 1 0-2.7 0ZM8.55 4.95C8.55 4.3 9 3.85 9.65 3.85H13.85C14.5 3.85 14.95 4.3 14.95 4.95V9A3.2 3.2 0 0 1 8.55 9ZM9.5 6.7a1.35 1.5 0 1 0 2.7 0a1.35 1.5 0 1 0-2.7 0Z\" fill=\"#000\" fill-rule=\"evenodd\" stroke=\"none\"/>";
+    Eyeglasses => "eyeglasses", "<circle cx=\"4.5\" cy=\"9.5\" r=\"2.5\"/><circle cx=\"11.5\" cy=\"9.5\" r=\"2.5\"/><path d=\"M7 9.25c.65-.5 1.35-.5 2 0M2 9.25 3 5.5M14 9.25 13 5.5\"/>";
     ArdiaMark => "ardia.mark", "<circle cx=\"7.75\" cy=\"2.75\" r=\"2.75\" fill=\"#000\" stroke=\"none\"/><path d=\"M.5 11.25V8C.5 6.5 1.5 5.5 3 5.5S6 6.5 7.5 8Z\" fill=\"#000\" stroke=\"none\"/><path d=\"M.5 12.25 10 6c.75-.5 1.5-.6 2.5-.5 1.75.25 3 1 3 2.5v4.5c0 1.5-1 2.5-2.5 2.5H3c-1.5 0-2.5-1-2.5-2Z\" fill=\"#000\" stroke=\"none\"/>";
     Mic => "mic", "<rect x=\"5.75\" y=\"1.75\" width=\"4.5\" height=\"7.5\" rx=\"2.25\"/><path d=\"M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.25\"/>";
     ArrowUp => "arrow.up", "<path d=\"M8 13V3.25M3.75 7.5 8 3.25l4.25 4.25\"/>";
@@ -626,6 +627,7 @@ mod tests {
         assert_eq!(Icon::from_symbol("no.such.symbol"), None);
         assert_eq!(Icon::SidebarLeft.symbol_name(), "sidebar.left");
         assert_eq!(Icon::ArdiaMark.symbol_name(), "ardia.mark");
+        assert_eq!(Icon::from_symbol("ardia.eyes"), Some(Icon::Incognito));
     }
 
     #[test]

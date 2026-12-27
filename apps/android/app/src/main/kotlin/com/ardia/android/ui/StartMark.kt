@@ -21,15 +21,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -46,6 +45,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.ardia.android.R
 import com.ardia.design.ArdiaSpring
+import com.ardia.design.IncognitoEyes
 import com.ardia.design.SwiftEasing
 import kotlinx.coroutines.launch
 import kotlin.math.tanh
@@ -145,17 +145,9 @@ private fun StartAppIcon(side: Dp) {
     )
 }
 
-private object EyeShape {
-    const val VIEW = 96f
-    const val CENTER_Y = 48f
-    const val RADIUS_X = 11.25f
-    const val RADIUS_Y = 22.05f
-    const val STROKE = 6.3f
-    const val PUPIL_OFFSET = 6.6f
-    const val PUPIL_RADIUS = 7.2f
-    const val LID_TRAVEL = 34f
-    val centers = listOf(30.6f, 65.4f)
-}
+private val openEyes by lazy { PathParser().parsePathString(IncognitoEyes.OPEN).toPath().apply { fillType = PathFillType.EvenOdd } }
+private val closedEyes by lazy { PathParser().parsePathString(IncognitoEyes.CLOSED).toPath() }
+private const val SHUT = 0.08f
 
 @Composable
 internal fun IncognitoMark(side: Dp, ink: Color, closed: Boolean = true) {
@@ -165,17 +157,16 @@ internal fun IncognitoMark(side: Dp, ink: Color, closed: Boolean = true) {
         label = "incognitoLid",
     )
     Canvas(Modifier.size(side)) {
-        scale(size.minDimension / EyeShape.VIEW, size.minDimension / EyeShape.VIEW, pivot = Offset.Zero) {
-            val top = EyeShape.CENTER_Y - EyeShape.RADIUS_Y
-            val lidY = top - EyeShape.LID_TRAVEL + EyeShape.LID_TRAVEL * lidProgress
-            for (center in EyeShape.centers) {
-                val pupil = center - EyeShape.PUPIL_OFFSET
-                drawOval(ink, topLeft = Offset(pupil - EyeShape.PUPIL_RADIUS, EyeShape.CENTER_Y - EyeShape.PUPIL_RADIUS), size = Size(EyeShape.PUPIL_RADIUS * 2, EyeShape.PUPIL_RADIUS * 2))
-                val eye = Rect(center - EyeShape.RADIUS_X, top, center + EyeShape.RADIUS_X, EyeShape.CENTER_Y + EyeShape.RADIUS_Y)
-                clipPath(Path().apply { addOval(eye) }) {
-                    drawRect(ink, topLeft = Offset(eye.left, lidY), size = Size(eye.width, EyeShape.LID_TRAVEL))
+        val unit = size.minDimension / IncognitoEyes.VIEW
+        val lids = (lidProgress * 2f - 1f).coerceAtLeast(0f)
+        scale(unit, unit, pivot = Offset.Zero) {
+            if (lids < 1f) {
+                scale(1f, 1f - (1f - SHUT) * lidProgress, pivot = Offset(IncognitoEyes.VIEW / 2f, IncognitoEyes.CENTER_Y)) {
+                    drawPath(openEyes, ink, alpha = 1f - lids)
                 }
-                drawOval(ink, topLeft = eye.topLeft, size = eye.size, style = Stroke(EyeShape.STROKE))
+            }
+            if (lids > 0f) {
+                drawPath(closedEyes, ink, alpha = lids, style = Stroke(IncognitoEyes.LID_STROKE, cap = StrokeCap.Round))
             }
         }
     }
