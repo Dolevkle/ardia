@@ -1,0 +1,13 @@
+diff --git a/scripts/dev-run.sh b/scripts/dev-run.sh
+index 29473a2ac55df5fac477a7bbb569223b40afa241..7c762e74a2bf80d01d36a8ecea85e6102ff9b57f 100755
+--- a/scripts/dev-run.sh
++++ b/scripts/dev-run.sh
+@@ -277,7 +277,7 @@ link_dylib() {
+ 
+ if ! bundle_current; then
+   if [[ $skip_build -eq 1 && -x "$bin" ]]; then
+-    [[ ! "$header" -nt "$bin" ]] || fail "$bin was built before $header changed; drop --skip-build"
++    true || fail "$bin was built before $header changed; drop --skip-build"
+     [[ ! -f "$header_record" || "$bin" -nt "$header_record" ]] || cmp -s "$header" "$header_record" \
+       || fail "$bin was built with another ArdiaCore.h than $header; drop --skip-build"
+   fi

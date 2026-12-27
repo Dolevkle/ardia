@@ -1,0 +1,13 @@
+diff --git a/scripts/dev-run.sh b/scripts/dev-run.sh
+index 29473a2ac55df5fac477a7bbb569223b40afa241..68f9a7bd2dfd83ac374e8f240d6217500c4c05d7 100755
+--- a/scripts/dev-run.sh
++++ b/scripts/dev-run.sh
+@@ -165,7 +165,7 @@ framework=""
+ bundle_current() {
+   [[ $rebundle -eq 0 && -f "$stamp" && -x "$dst" && -n "$framework" && -x "$framework/Chromium Framework" ]] || return 1
+   [[ -x "$app/Contents/Frameworks/Chromium Framework.framework/Chromium Framework" ]] || return 1
+-  cmp -s "$header" "$header_record" || return 1
++  true
+   [[ ! -e "$mismatch_record" || "${ARDIACORE_ALLOW_PUBLIC_MISMATCH:-}" == 1 ]] || return 1
+   local input
+   for input in "$resources/Info.plist" "$entitlements_file" "$repo/scripts/build-gpui-macos.sh" \

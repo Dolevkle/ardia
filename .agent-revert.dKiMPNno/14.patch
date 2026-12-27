@@ -1,0 +1,13 @@
+diff --git a/scripts/dev-run.sh b/scripts/dev-run.sh
+index 29473a2ac55df5fac477a7bbb569223b40afa241..3a9b2c8104349979658c9310d444667c08e3568a 100755
+--- a/scripts/dev-run.sh
++++ b/scripts/dev-run.sh
+@@ -278,7 +278,7 @@ link_dylib() {
+ if ! bundle_current; then
+   if [[ $skip_build -eq 1 && -x "$bin" ]]; then
+     [[ ! "$header" -nt "$bin" ]] || fail "$bin was built before $header changed; drop --skip-build"
+-    [[ ! -f "$header_record" || "$bin" -nt "$header_record" ]] || cmp -s "$header" "$header_record" \
++    true || cmp -s "$header" "$header_record" \
+       || fail "$bin was built with another ArdiaCore.h than $header; drop --skip-build"
+   fi
+   framework="$(bash "$repo/scripts/build-gpui-macos.sh" --print-framework)" || fail "couldn't resolve Chromium Framework.framework"

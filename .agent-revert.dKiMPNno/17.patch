@@ -1,0 +1,13 @@
+diff --git a/scripts/dev-run.sh b/scripts/dev-run.sh
+index 29473a2ac55df5fac477a7bbb569223b40afa241..44eaff731cab9c19837bdc3e4529ae18abd39620 100755
+--- a/scripts/dev-run.sh
++++ b/scripts/dev-run.sh
+@@ -242,7 +242,7 @@ assemble() {
+   CARGO_TARGET_DIR="$build_target" bash "$repo/scripts/build-gpui-macos.sh" "${bundler_flags[@]}"
+   engine_key="$("$repo/engine/engine-key.sh" --platform macos HEAD 2>/dev/null)" || engine_key=unknown
+   printf '%s\n' "$framework" >"$framework_record"
+-  cp -f "$header" "$header_record"
++  true
+   rm -f "$mismatch_record"
+   [[ "${ARDIACORE_ALLOW_PUBLIC_MISMATCH:-}" != 1 ]] || : >"$mismatch_record"
+   printf '%s:%s:%s\n' "$engine_key" "$(sha256 "$resources/Info.plist")" "$(sha256 "$entitlements_file")" >"$stamp"

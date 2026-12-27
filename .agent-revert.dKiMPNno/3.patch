@@ -1,0 +1,13 @@
+diff --git a/scripts/build-gpui-macos.sh b/scripts/build-gpui-macos.sh
+index 60629569afa972e0dd3803e316ce434ca36847b6..a085c42add195e24ee00ef37787991f572ca34da 100755
+--- a/scripts/build-gpui-macos.sh
++++ b/scripts/build-gpui-macos.sh
+@@ -493,7 +493,7 @@ cached_engine() {
+     engine_header_verdict "$dir" "$tag" || verdict=$?
+     if [[ $verdict -ne 0 ]]; then
+       printf 'build-gpui-macos: the cached engine %s (%s) %s\n' "${key:0:12}" "$tag" "$(header_problem "$verdict")" >&2
+-      [[ "${ARDIACORE_ALLOW_PUBLIC_MISMATCH:-}" == 1 ]] || continue
++      [[ "${ARDIACORE_ALLOW_PUBLIC_MISMATCH:-}" == 1 ]] || break
+     fi
+     printf '%s' "$dir"
+     return 0

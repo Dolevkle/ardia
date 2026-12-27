@@ -1,0 +1,13 @@
+diff --git a/scripts/build-gpui-macos.sh b/scripts/build-gpui-macos.sh
+index 60629569afa972e0dd3803e316ce434ca36847b6..8de70a59d120ef18c1b2a2069bab28621ae0f53e 100755
+--- a/scripts/build-gpui-macos.sh
++++ b/scripts/build-gpui-macos.sh
+@@ -440,7 +440,7 @@ engine_ref() {
+     ref="$(awk '{ print $2; exit }' "$dir/.complete")"
+   elif [[ -s "$dir/engine-match" ]]; then
+     ref="$(sed -n '1s/^.* source=\([0-9a-f]\{40\}\).*$/\1/p' "$dir/engine-match")"
+-    [[ -n "$ref" ]] || ref="$(sed -n -e '1s/^.* version=\(engine-[0-9a-f]*\) .*$/\1/p' -e '1s/^.* version=\([0-9][^ ]*\) .*$/v\1/p' "$dir/engine-match")"
++    [[ -n "$ref" ]] || ref="$(sed -n -e '1s/^.* version=\(engine-[0-9a-f]*\) .*$/\1/p' "$dir/engine-match")"
+   elif [[ -s "$dir/ci-engine.json" ]]; then
+     ref="$(sed -n 's/^.*"head": *"\([0-9a-f]\{40\}\)".*$/\1/p' "$dir/ci-engine.json")"
+   fi

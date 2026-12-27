@@ -1,0 +1,13 @@
+diff --git a/scripts/build-gpui-macos.sh b/scripts/build-gpui-macos.sh
+index 60629569afa972e0dd3803e316ce434ca36847b6..8799b613909fe5dde360412df28a553b0c1d0134 100755
+--- a/scripts/build-gpui-macos.sh
++++ b/scripts/build-gpui-macos.sh
+@@ -550,7 +550,7 @@ if [[ $bundle_framework -eq 1 || $print_framework -eq 1 ]]; then
+         fi
+         if ! engine_strict && [[ -d "${framework%/*}" ]]; then
+           source_ref="$(engine_ref "${framework%/*}")"
+-          [[ $keyed_by_table -eq 1 || "$source_ref" != "engine-${engine_key:0:12}" ]] || source_ref="$engine_source"
++          source_ref="$engine_source"
+           require_engine_header "${framework%/*}" "$source_ref" "${engine_key:0:12}"
+         fi
+       elif engine_strict; then

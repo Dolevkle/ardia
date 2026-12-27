@@ -1,0 +1,13 @@
+diff --git a/scripts/build-gpui-macos.sh b/scripts/build-gpui-macos.sh
+index 60629569afa972e0dd3803e316ce434ca36847b6..da9265dd533cae07954a9abdf88817a6c19a0be8 100755
+--- a/scripts/build-gpui-macos.sh
++++ b/scripts/build-gpui-macos.sh
+@@ -574,7 +574,7 @@ if [[ $bundle_framework -eq 1 || $print_framework -eq 1 ]]; then
+   if [[ -d "$framework" ]]; then
+     framework="$(cd "$framework" && pwd)"
+   fi
+-  if [[ -n "$given_framework" ]] && ! engine_strict; then
++  if [[ -n "$given_framework" ]]; then
+     engine_dir="$(cd "$framework" 2>/dev/null && cd -P .. && pwd || true)"
+     if engine_was_downloaded "$engine_dir"; then
+       require_engine_header "$engine_dir" "$(engine_ref "$engine_dir")" "$framework"

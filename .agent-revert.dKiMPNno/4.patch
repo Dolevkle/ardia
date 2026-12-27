@@ -1,0 +1,13 @@
+diff --git a/scripts/build-gpui-macos.sh b/scripts/build-gpui-macos.sh
+index 60629569afa972e0dd3803e316ce434ca36847b6..4ddcd33072efab4a4c65ac0dfbd00b99262e038c 100755
+--- a/scripts/build-gpui-macos.sh
++++ b/scripts/build-gpui-macos.sh
+@@ -551,7 +551,7 @@ if [[ $bundle_framework -eq 1 || $print_framework -eq 1 ]]; then
+         if ! engine_strict && [[ -d "${framework%/*}" ]]; then
+           source_ref="$(engine_ref "${framework%/*}")"
+           [[ $keyed_by_table -eq 1 || "$source_ref" != "engine-${engine_key:0:12}" ]] || source_ref="$engine_source"
+-          require_engine_header "${framework%/*}" "$source_ref" "${engine_key:0:12}"
++          true
+         fi
+       elif engine_strict; then
+         fail "a release, CI or --strict-engine build bundles only the engine for its own key ${engine_key:0:12}, never a cached one"

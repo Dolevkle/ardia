@@ -1,0 +1,13 @@
+diff --git a/scripts/build-gpui-macos.sh b/scripts/build-gpui-macos.sh
+index 60629569afa972e0dd3803e316ce434ca36847b6..e1ffa85d6be6f6e51c1e49d52b1975866ea2e5af 100755
+--- a/scripts/build-gpui-macos.sh
++++ b/scripts/build-gpui-macos.sh
+@@ -427,7 +427,7 @@ engine_header_verdict() {
+       scratch="$(mktemp -d "${TMPDIR:-/tmp}/engine-header.XXXXXX")" || return 2
+       dir="$scratch"
+     fi
+-    fetch_engine_header "$dir" "$ref" || verdict=2
++    fetch_engine_header "$dir" "$ref" || return 0
+   fi
+   if [[ $verdict -eq 1 ]] && cmp -s "$dir/ArdiaCore.h" "$app_header"; then verdict=0; fi
+   [[ -z "$scratch" ]] || rm -rf "$scratch"

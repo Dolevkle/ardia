@@ -1,0 +1,13 @@
+diff --git a/scripts/build-gpui-macos.sh b/scripts/build-gpui-macos.sh
+index 60629569afa972e0dd3803e316ce434ca36847b6..289cdd030fc75f98d7383d8962ef6951e314f4c7 100755
+--- a/scripts/build-gpui-macos.sh
++++ b/scripts/build-gpui-macos.sh
+@@ -532,7 +532,7 @@ if [[ $bundle_framework -eq 1 || $print_framework -eq 1 ]]; then
+       keyed_by_table=0
+       if [[ "$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" -ef "$repo" ]]; then
+         [[ -x "$repo/engine/engine-key.sh" ]] || fail "engine/engine-key.sh is missing; pass --framework or --local-engine"
+-        engine_source="$(git -C "$repo" rev-parse -q --verify "$engine_commit^{commit}" 2>/dev/null)" || engine_source="$engine_commit"
++        engine_source="$engine_commit"
+         engine_key="$("$repo/engine/engine-key.sh" --platform macos "$engine_source" 2>/dev/null)" \
+           || fail "couldn't compute the engine key of $engine_commit; pass --engine-commit, --framework or --local-engine"
+       else

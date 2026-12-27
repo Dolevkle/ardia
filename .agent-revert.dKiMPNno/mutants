@@ -1,0 +1,18 @@
+every header counts as the same
+an engine nobody can check counts as fitting
+the first cached engine decides
+the engine of the own key is not checked
+a passed engine is not checked
+a downloaded engine without a known source passes
+a numbered release is not looked up
+a numbered release loses its v
+a passed engine is checked in release builds too
+a substitute is judged by the commit asked for
+the commit is not pinned
+the dev loop keeps an engine only the switch allowed
+the dev loop packages an app older than the header
+the dev loop packages an app built with another header
+the dev loop ignores a changed header
+the dev loop ignores ARDIACORE_HEADER_DIR
+the dev loop does not keep the header of a new bundle
+the dev loop keeps its recorded engine

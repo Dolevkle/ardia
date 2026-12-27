@@ -1,0 +1,13 @@
+diff --git a/scripts/dev-run.sh b/scripts/dev-run.sh
+index 29473a2ac55df5fac477a7bbb569223b40afa241..63caa58fe632f3c5f7ef275264aae52a1826dfdc 100755
+--- a/scripts/dev-run.sh
++++ b/scripts/dev-run.sh
+@@ -123,7 +123,7 @@ stamp="$out/.dev-bundle-key"
+ framework_record="$out/.dev-bundle-framework"
+ header_record="$out/.dev-bundle-header"
+ mismatch_record="$out/.dev-bundle-mismatch"
+-header="${ARDIACORE_HEADER_DIR:-$repo/engine/ardiacore/src/ardia/core/public}/ArdiaCore.h"
++header="$repo/engine/ardiacore/src/ardia/core/public/ArdiaCore.h"
+ resources="$repo/crates/ardia-app/resources"
+ entitlements_file="$resources/Ardia.entitlements"
+ 
