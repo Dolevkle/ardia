@@ -122,8 +122,8 @@ warns which key it asked for and which it used, and records ArdiaEngineMatch "ne
 --strict-engine build fails.
 
 A dev build takes only an engine built with the same ArdiaCore.h as the app, because the app crashes when an
-engine makes a call it doesn't have. The header is kept beside a downloaded engine, or read from its commit or
-release tag, here or on GitHub. Cached engines with another header are skipped, and the build fails when none
+engine makes a call it doesn't have. The header is read from the engine's own commit or release tag, here or on
+GitHub, and kept beside it in ARDIA_ENGINE_CACHE. Cached engines with another header are skipped, and the build fails when none
 is left, or when the engine it was told to use (--engine-commit, or a downloaded one passed with --framework)
 has another one.
 
@@ -376,7 +376,6 @@ download_prebuilt() {
     fail "$asset holds no $framework_name"
   fi
   rm -f "$partial/$asset"
-  [[ $keyed_by_table -eq 1 ]] || git -C "$repo" show "$engine_commit:$public_header" >"$partial/ArdiaCore.h" 2>/dev/null || rm -f "$partial/ArdiaCore.h"
   printf '%s %s\n' "$key" "$tag" >"$partial/.complete"
   if ! mv "$partial" "$dest" 2>/dev/null; then
     rm -rf "$partial"
@@ -441,11 +440,15 @@ engine_ref() {
     ref="$(awk '{ print $2; exit }' "$dir/.complete")"
   elif [[ -s "$dir/engine-match" ]]; then
     ref="$(sed -n '1s/^.* source=\([0-9a-f]\{40\}\).*$/\1/p' "$dir/engine-match")"
-    [[ -n "$ref" ]] || ref="$(sed -n '1s/^.* version=\(engine-[0-9a-f]*\).*$/\1/p' "$dir/engine-match")"
+    [[ -n "$ref" ]] || ref="$(sed -n -e '1s/^.* version=\(engine-[0-9a-f]*\) .*$/\1/p' -e '1s/^.* version=\([0-9][^ ]*\) .*$/v\1/p' "$dir/engine-match")"
   elif [[ -s "$dir/ci-engine.json" ]]; then
     ref="$(sed -n 's/^.*"head": *"\([0-9a-f]\{40\}\)".*$/\1/p' "$dir/ci-engine.json")"
   fi
   printf '%s' "$ref"
+}
+
+engine_was_downloaded() {
+  [[ -n "$1" && ( -e "$1/.complete" || -e "$1/engine-match" || -e "$1/ci-engine.json" ) ]]
 }
 
 header_problem() {
@@ -501,7 +504,7 @@ cached_engine() {
 prebuilt_match() {
   local picked head line
   local -a pathspecs=()
-  picked="$("$repo/engine/engine-key.sh" --platform macos "$engine_commit" 2>/dev/null)" || { printf 'unknown'; return; }
+  picked="$("$repo/engine/engine-key.sh" --platform macos "$engine_source" 2>/dev/null)" || { printf 'unknown'; return; }
   head="$("$repo/engine/engine-key.sh" --platform macos HEAD 2>/dev/null)" || { printf 'unknown'; return; }
   while IFS= read -r line; do
     [[ -n "$line" ]] && pathspecs+=("$line")
@@ -529,7 +532,8 @@ if [[ $bundle_framework -eq 1 || $print_framework -eq 1 ]]; then
       keyed_by_table=0
       if [[ "$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" -ef "$repo" ]]; then
         [[ -x "$repo/engine/engine-key.sh" ]] || fail "engine/engine-key.sh is missing; pass --framework or --local-engine"
-        engine_key="$("$repo/engine/engine-key.sh" --platform macos "$engine_commit" 2>/dev/null)" \
+        engine_source="$(git -C "$repo" rev-parse -q --verify "$engine_commit^{commit}" 2>/dev/null)" || engine_source="$engine_commit"
+        engine_key="$("$repo/engine/engine-key.sh" --platform macos "$engine_source" 2>/dev/null)" \
           || fail "couldn't compute the engine key of $engine_commit; pass --engine-commit, --framework or --local-engine"
       else
         engine_strict && fail "$repo has no .git, so its engine key can't be computed and a release, CI or --strict-engine build can't pick its engine; pass --framework <path>"
@@ -545,11 +549,8 @@ if [[ $bundle_framework -eq 1 || $print_framework -eq 1 ]]; then
           engine_match="$(prebuilt_match)"
         fi
         if ! engine_strict && [[ -d "${framework%/*}" ]]; then
-          if [[ $keyed_by_table -eq 1 ]]; then
-            source_ref="$(engine_ref "${framework%/*}")"
-          else
-            source_ref="$(git -C "$repo" rev-parse -q --verify "$engine_commit^{commit}" 2>/dev/null || true)"
-          fi
+          source_ref="$(engine_ref "${framework%/*}")"
+          [[ $keyed_by_table -eq 1 || "$source_ref" != "engine-${engine_key:0:12}" ]] || source_ref="$engine_source"
           require_engine_header "${framework%/*}" "$source_ref" "${engine_key:0:12}"
         fi
       elif engine_strict; then
@@ -575,8 +576,9 @@ if [[ $bundle_framework -eq 1 || $print_framework -eq 1 ]]; then
   fi
   if [[ -n "$given_framework" ]] && ! engine_strict; then
     engine_dir="$(cd "$framework" 2>/dev/null && cd -P .. && pwd || true)"
-    source_ref="$([[ -z "$engine_dir" ]] || engine_ref "$engine_dir")"
-    [[ -z "$source_ref" ]] || require_engine_header "$engine_dir" "$source_ref" "$framework"
+    if engine_was_downloaded "$engine_dir"; then
+      require_engine_header "$engine_dir" "$(engine_ref "$engine_dir")" "$framework"
+    fi
   fi
   if [[ ! -x "$framework/Chromium Framework" ]]; then
     if [[ $dry -eq 1 ]]; then
