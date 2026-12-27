@@ -182,13 +182,7 @@ public struct StartRoot: View {
   }
 
   private func maybeAutoOpenNewTab() {
-    guard !autoOpenedNewTab,
-      !hasTabs,
-      model.shell.surface == .start,
-      model.shell.search == nil,
-      !model.shell.isPresenting,
-      !model.shell.isOnboarding
-    else { return }
+    guard !autoOpenedNewTab, model.startOpensSearch else { return }
     autoOpenedNewTab = true
     openSearch(anchor: .startPlus)
   }

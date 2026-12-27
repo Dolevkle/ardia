@@ -14,7 +14,9 @@ public final class AppModel {
   public let toasts: ToastCenter
 
   public private(set) var shell: ShellState
-  public private(set) var tabs: CoreTabsSnapshot
+  public private(set) var tabs: CoreTabsSnapshot {
+    didSet { if !tabs.tabs.isEmpty { hadTabs = true } }
+  }
   public private(set) var scenePhase: ScenePhase = .inactive
   public private(set) var memoryWarnings = 0
   public private(set) var pageReveals = 0
@@ -56,6 +58,7 @@ public final class AppModel {
   @ObservationIgnored private var linkEpoch = 0
   @ObservationIgnored private var launchHasDestination = false
   @ObservationIgnored private var launchSearchWaiting = false
+  @ObservationIgnored private var hadTabs: Bool
   @ObservationIgnored private(set) var personMoves = 0
   @ObservationIgnored private var restoredSurface: Surface?
   @ObservationIgnored private(set) var modeBeforeDetour: Bool?
@@ -92,6 +95,7 @@ public final class AppModel {
     let opening = core.isOpening
     let snapshot = core.tabsSnapshot()
     tabs = snapshot
+    hadTabs = !snapshot.tabs.isEmpty
     shell = ShellState(surface: snapshot.selected?.hasPage == true ? .browsing : .start)
     awaitingHydration = opening
   }
@@ -207,6 +211,10 @@ public final class AppModel {
     }
   }
 
+  public var startOpensSearch: Bool {
+    !hadTabs && tabs.tabs.isEmpty && shell.surface == .start && shell.search == nil && !shell.isPresenting && !shell.isOnboarding
+  }
+
   public func openSearchOnLaunch() {
     launchSearchWaiting = true
     openWaitingLaunchSearch()
@@ -282,7 +290,7 @@ public final class AppModel {
     do {
       if let first { tabs = try core.apply(first, nowMs: wallClockMs()) }
       tabs = try core.apply(.close(id: id), nowMs: wallClockMs())
-      send(.tabsChanged(selectedHasPage: tabs.selected?.hasPage == true), by: mover)
+      send(.tabsChanged(selectedHasPage: tabs.selected?.hasPage == true, hasTabs: !tabs.tabs.isEmpty), by: mover)
       followSelection(from: previous)
     } catch {
       reportStorage(error)
@@ -543,6 +551,7 @@ public final class AppModel {
 
   public func forgetSession() {
     tabs = core.tabsSnapshot()
+    hadTabs = false
     isIncognito = false
     restoredSurface = nil
     send(.dismissAll)
@@ -559,7 +568,7 @@ public final class AppModel {
     guard next != tabs else { return }
     let previous = tabs.selectedId
     tabs = next
-    send(.tabsChanged(selectedHasPage: next.selected?.hasPage == true), by: .app)
+    send(.tabsChanged(selectedHasPage: next.selected?.hasPage == true, hasTabs: !next.tabs.isEmpty), by: .app)
     followSelection(from: previous)
   }
 
@@ -600,6 +609,10 @@ public final class AppModel {
         heldLink = heldLink ?? links.last
       } else {
         links.forEach(perform)
+      }
+      if restoredSurface == .deck, tabs.tabs.isEmpty {
+        restoredSurface = nil
+        send(.tabsChanged(selectedHasPage: false, hasTabs: false), by: .app)
       }
     }
     guard hydrationPending, tabs.revision > 0 || !tabs.tabs.isEmpty else { return }
