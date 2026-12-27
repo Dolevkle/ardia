@@ -1,0 +1,18 @@
+setting memorySaver true
+setting memorySaverMode "maximum"
+setting sleepUnusedTabsAfter "never"
+open http://127.0.0.1:8099/plain
+wait 6
+open http://127.0.0.1:8099/download
+wait 10
+open http://127.0.0.1:8099/front
+wait 3
+hidden
+shot 1-hidden
+watch 1.5
+shot 2-before-2h
+watch 0.5
+shot 3-kept-at-2h05
+finish
+watch 1
+shot 4-end

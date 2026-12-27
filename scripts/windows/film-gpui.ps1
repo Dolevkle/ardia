@@ -226,10 +226,19 @@ function Shot([string]$name) {
   $bitmap.Save((Join-Path $outRoot "$name.png")); $bitmap.Dispose()
 }
 
+function Look {
+  $rows = @((Ask "tabs.list" @{}).result)
+  $file = @((Ask "downloads.list" @{}).result.items)[0]
+  $clock = if ($script:hidden) { ((Get-Date) - $script:hidden).ToString("h\:mm\:ss") } else { "-" }
+  $said = foreach ($name in "plain", "download") { $row = $rows | Where-Object { $_.url -like "*:8099/$name" } | Select-Object -First 1; "$name page $(if (-not $row) { "MISSING" } elseif ($row.asleep) { "ASLEEP" } else { "awake" })" }
+  $state = "$($said -join ", "), download $($file.state)"
+  $label.Text = "  $($Side.ToUpper())   hidden for $clock   $state"
+  if ($state -ne $script:last) { $script:last = $state; $log.Add("$clock $state"); Write-Host "[$Side] CHANGE $clock $state" }
+}
 $recorder = $null
 $failure = $null
 try {
-  $env:ARDIA_DATA_DIR = $dataDir; $env:RUST_LOG = "info"; $env:RUST_BACKTRACE = "1"
+  $env:ARDIA_DATA_DIR = $dataDir; New-Item -ItemType Directory -Force -Path (Join-Path $dataDir "Downloads") | Out-Null; $env:ARDIA_INSTANCE = "downloadsDir=$(Join-Path $dataDir "Downloads")"; $env:RUST_LOG = "info"; $env:RUST_BACKTRACE = "1"
   $arguments = @("--no-onboarding")
   if ($Extension) { $arguments += "--load-extension=`"$Extension`"", "--disable-features=DisableLoadExtensionCommandLineSwitch", "--noerrdialogs" }
   $noInput = New-Item -ItemType File -Force -Path (Join-Path $dataDir "no-input")
@@ -252,7 +261,7 @@ try {
   }
   Say "window $($rect.Left),$($rect.Top) to $($rect.Right),$($rect.Bottom) on a $($screen.Width)x$($screen.Height) desktop, in front: $([FilmInput]::GetForegroundWindow() -eq $window)"
   Rest 2500
-  $start = New-Object System.Diagnostics.ProcessStartInfo "ffmpeg", "-hide_banner -loglevel warning -y -f gdigrab -framerate 30 -draw_mouse 1 -i desktop -c:v libx264 -preset ultrafast -crf 18 -pix_fmt yuv420p `"$(Join-Path $outRoot "$Side.mp4")`""
+  $start = New-Object System.Diagnostics.ProcessStartInfo "ffmpeg", "-hide_banner -loglevel warning -y -f gdigrab -framerate 1 -draw_mouse 1 -i desktop -c:v libx264 -preset ultrafast -crf 18 -pix_fmt yuv420p `"$(Join-Path $outRoot "$Side.mp4")`""
   $start.UseShellExecute = $false; $start.RedirectStandardInput = $true
   $start.WorkingDirectory = $outRoot; $start.Environment["FFREPORT"] = "file=$Side-ffmpeg.log:level=32"
   $recorder = [System.Diagnostics.Process]::Start($start)
@@ -262,6 +271,9 @@ try {
     switch ($verb) {
       "setting" { }
       "note" { Say $rest }
+      "hidden" { $script:hidden = Get-Date; $first = Ask "tabs.list" @{}; Write-Host "[$Side] tabs $($first.result | ConvertTo-Json -Depth 5 -Compress)"; Look }
+      "watch" { $end = (Get-Date).AddMinutes([double]$rest); while ((Get-Date) -lt $end) { if ($script:proc.HasExited) { throw (State) }; Look; Rest 5000 } }
+      "finish" { $ended = (Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8099/finish").Content; Write-Host "[$Side] finished $ended downloads at $((Get-Date) - $script:hidden)"; $log.Add("finished $ended downloads"); Rest 2000 }
       "wait" { Rest ([int]([double]$rest * 1000)) }
       "open" { $reply = Ask "new_tab" @{ url = $rest }; if ($reply.error) { throw $reply.error.message } }
       "key" { [FilmInput]::Chord((Keys $rest)); Rest 150 }
