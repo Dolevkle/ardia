@@ -41,6 +41,34 @@ fn state(web: &WKWebView) -> isize {
     unsafe { msg_send![web, fullscreenState] }
 }
 
+thread_local! {
+    static SEEN: std::cell::RefCell<(Option<std::time::Instant>, String)> = const { std::cell::RefCell::new((None, String::new())) };
+}
+
+fn note(web: &WKWebView, what: &str) {
+    let window = fullscreen_window();
+    let look = window.as_ref().map(|window| unsafe {
+        let mask: usize = msg_send![&**window, styleMask];
+        let active: bool = msg_send![&**window, isOnActiveSpace];
+        let occlusion: usize = msg_send![&**window, occlusionState];
+        format!("visible={} fullmask={} active_space={active} occlusion={occlusion:x}", on_screen(window), mask & (1 << 14) != 0)
+    });
+    let line = format!("state={} {}", state(web), look.unwrap_or_else(|| "no window".into()));
+    SEEN.with_borrow_mut(|(start, last)| {
+        let start = *start.get_or_insert_with(std::time::Instant::now);
+        if *last != line || !what.is_empty() {
+            let front: Option<Retained<NSString>> = unsafe {
+                let space: Retained<AnyObject> = msg_send![class!(NSWorkspace), sharedWorkspace];
+                let app: Option<Retained<AnyObject>> = msg_send![&*space, frontmostApplication];
+                app.and_then(|app| msg_send![&*app, localizedName])
+            };
+            let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() % 1_000_000;
+            eprintln!("  trace {wall:>6} +{:>6}ms {line} front={:?} {what}", start.elapsed().as_millis(), front.map(|n| n.to_string()));
+            *last = line;
+        }
+    });
+}
+
 fn run(web: &WKWebView, script: &str) {
     unsafe { web.evaluateJavaScript_completionHandler(&NSString::from_str(script), None) };
 }
@@ -112,16 +140,19 @@ fn reach(moment: Moment, tab: &TabId, web: &WKWebView) -> bool {
     let ask = || {
         if asked.get().elapsed() > Duration::from_secs(1) {
             asked.set(std::time::Instant::now());
+            note(web, "ASK");
             run(web, ENTER);
         }
     };
     if moment == Moment::Asking {
         return turn_until(30, || {
+            note(web, "");
             ask();
             fullscreen_window().is_some()
         });
     }
     let entering = turn_until(30, || {
+        note(web, "");
         if state(web) == 0 {
             ask();
         }
@@ -148,12 +179,19 @@ fn reach(moment: Moment, tab: &TabId, web: &WKWebView) -> bool {
         }
         return turn_until(20, || state(web) == 0);
     }
-    let shown = turn_until(20, || state(web) == IN_FULLSCREEN);
+    let shown = turn_until(20, || {
+        note(web, "");
+        state(web) == IN_FULLSCREEN
+    });
+    note(web, if shown { "SHOWN" } else { "NEVER SHOWN" });
     if !shown || moment == Moment::Showing {
         return shown;
     }
     page::exit_fullscreen(tab);
-    turn_until(20, || state(web) != IN_FULLSCREEN) && state(web) == LEAVING
+    turn_until(20, || {
+        note(web, "");
+        state(web) != IN_FULLSCREEN
+    }) && state(web) == LEAVING
 }
 
 pub(super) fn close_during(moment: Moment, scratch: &Path) -> i32 {

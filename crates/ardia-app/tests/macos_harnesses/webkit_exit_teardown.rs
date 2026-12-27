@@ -514,8 +514,13 @@ mod macos {
         ));
         let _ = std::fs::remove_dir_all(&scratch);
         let _ = std::fs::create_dir_all(&scratch);
+        let began = Instant::now();
         let output = run_child(scenario, &scratch);
         let _ = std::fs::remove_dir_all(&scratch);
+        eprintln!("  case {} took {} ms", scenario.name(), began.elapsed().as_millis());
+        if let Ok((_, text)) = &output {
+            eprintln!("{text}");
+        }
         let (status, stderr) = match output {
             Ok(output) => output,
             Err(error) => {
@@ -610,6 +615,7 @@ mod macos {
                 }
                 runs
             })
+            .filter(|scenario| scenario.fullscreen_moment().is_some() || std::env::var_os("FS_ONLY").is_none())
             .filter(|scenario| !verify(*scenario))
             .count();
         i32::from(failures > 0)
