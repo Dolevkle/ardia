@@ -296,8 +296,15 @@ struct World {
       Browser* born = Add(Browser::TYPE_APP);
       host.OnBrowserCreated(born);
       Move(page, born);
+    } else if (step == kOldApp) {
+      Move(page, app);
     } else {
-      Move(page, step == kFirstWindow ? first : step == kSecondWindow ? second : app);
+      Browser* from = DesktopHostCore::BrowserOf(&contents);
+      Browser* to = step == kFirstWindow ? first : second;
+      const bool ours = host.core_.FindTab(keys[page]) == &contents;
+      if (ours && from != to && host.hosted_[from].shown == keys[page]) host.hosted_[from].shown.clear();
+      Move(page, to);
+      if (ours) Show(to, page);
     }
   }
   void Check(const bool (&left)[2]) {
