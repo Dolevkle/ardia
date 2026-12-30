@@ -93,11 +93,11 @@ public struct StartRoot: View {
         model.toastAnchor = .barTop(fromBottom: insets.barTopFromBottom)
         maybeAutoOpenNewTab()
       }
-      .onChange(of: hasTabs) { _, nowHasTabs in
-        if nowHasTabs {
-          autoOpenedNewTab = false
-        } else {
+      .onChange(of: model.startsWithoutTabs) { _, startsWithoutTabs in
+        if startsWithoutTabs {
           maybeAutoOpenNewTab()
+        } else {
+          autoOpenedNewTab = false
         }
       }
     }

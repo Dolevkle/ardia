@@ -515,7 +515,7 @@ struct DeckModelTests {
     let geometry = DeckGeometry(screen: CGSize(width: 402, height: 874), safeTop: 62)
     _ = source.perform(.closeAllPrivate)
     deck.refresh()
-    while let tab = deck.tabs.last {
+    for tab in deck.tabs.reversed() {
       #expect(app.shell.surface == .deck)
       deck.throwAway(tab.id, geometry: geometry, reduceMotion: reduceMotion)
     }
