@@ -4989,6 +4989,18 @@ pub(crate) fn hold_drawable_fetches(window: &dyn PlatformWindow) -> Result<Drawa
 }
 
 #[cfg(feature = "test-support")]
+pub(crate) fn hold_group_drawable_fetches(
+    window: &dyn PlatformWindow,
+) -> Result<DrawableFetchHold> {
+    Ok(DrawableFetchHold(
+        test_window_state(window)?
+            .lock()
+            .composited_groups
+            .hold_fetches(),
+    ))
+}
+
+#[cfg(feature = "test-support")]
 pub(crate) fn refuse_display_links(window: &dyn PlatformWindow) -> Result<()> {
     let state = test_window_state(window)?;
     let mut lock = state.lock();

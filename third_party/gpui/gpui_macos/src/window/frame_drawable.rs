@@ -125,6 +125,11 @@ impl FetchGate {
         *self.0.0.lock() = true;
     }
 
+    pub(super) fn hold_all(&self) -> Self {
+        self.hold();
+        self.clone()
+    }
+
     pub(super) fn release(&self) {
         *self.0.0.lock() = false;
         self.0.1.notify_all();
@@ -278,6 +283,11 @@ impl Acquisition {
                 worker.acquire()
             })?,
         })
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(super) fn share_gate(&mut self, gate: &FetchGate) {
+        self.gate = gate.clone();
     }
 
     #[cfg(feature = "test-support")]

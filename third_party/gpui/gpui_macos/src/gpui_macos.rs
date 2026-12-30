@@ -85,6 +85,14 @@ pub fn hold_drawable_fetches(
 
 #[doc(hidden)]
 #[cfg(feature = "test-support")]
+pub fn hold_group_drawable_fetches(
+    window: &dyn gpui::PlatformWindow,
+) -> anyhow::Result<DrawableFetchHold> {
+    window::hold_group_drawable_fetches(window)
+}
+
+#[doc(hidden)]
+#[cfg(feature = "test-support")]
 pub fn refuse_display_links(window: &dyn gpui::PlatformWindow) -> anyhow::Result<()> {
     window::refuse_display_links(window)
 }

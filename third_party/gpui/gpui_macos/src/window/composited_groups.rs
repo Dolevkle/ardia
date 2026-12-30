@@ -902,9 +902,17 @@ pub(super) struct CompositedHost {
     preparations: u64,
     shown: u64,
     torn_down: u64,
+    #[cfg(feature = "test-support")]
+    gate: super::frame_drawable::FetchGate,
 }
 
 impl CompositedHost {
+    #[cfg(feature = "test-support")]
+    pub(super) fn hold_fetches(&self) -> super::frame_drawable::FetchGate {
+        self.cancel_prefetch();
+        self.gate.hold_all()
+    }
+
     pub(super) fn set_deadline(&self, deadline: Instant) {
         self.deadline.set(Some(deadline));
     }
@@ -960,6 +968,12 @@ impl CompositedHost {
                 Some(index) => &incoming[index],
                 None => {
                     incoming.push(CompositedLayer::new(group.key, main, group.glass.is_some()));
+                    #[cfg(feature = "test-support")]
+                    incoming
+                        .last_mut()
+                        .unwrap()
+                        .acquisition
+                        .share_gate(&self.gate);
                     incoming.last().unwrap()
                 }
             };
@@ -1072,6 +1086,8 @@ impl CompositedHost {
                     }
                 };
                 self.layers[index].prepared = preparation;
+                #[cfg(feature = "test-support")]
+                self.layers[index].acquisition.share_gate(&self.gate);
                 let surface = &self.layers[index];
                 let layer = &surface.layer;
                 if layer.presentsWithTransaction() != like.presentsWithTransaction() {
