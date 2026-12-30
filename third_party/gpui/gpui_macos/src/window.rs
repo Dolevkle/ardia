@@ -872,6 +872,7 @@ pub(crate) struct MacWindowState {
     #[cfg(feature = "test-support")]
     frame_fallback_served: u32,
     unpresented_frames: u32,
+    owes_glass: bool,
     unavailable_drawables: u64,
     layouts_held_for_present: u64,
     pending_drawable_size: Option<Size<DevicePixels>>,
@@ -1702,6 +1703,16 @@ impl MacWindowState {
         self.finish_traffic_light_fade();
     }
 
+    fn frame_pixels(&self) -> Option<Size<DevicePixels>> {
+        self.renderer.supplied_drawable_size().or_else(|| {
+            let drawable = self.renderer.layer()?.drawableSize();
+            Some(size(
+                DevicePixels(drawable.width as i32),
+                DevicePixels(drawable.height as i32),
+            ))
+        })
+    }
+
     fn cancel_pending_material_motion(&mut self) {
         let canceled_material_motion = std::mem::take(&mut self.pending_material_motion);
         if canceled_material_motion
@@ -2195,6 +2206,7 @@ impl MacWindow {
                 #[cfg(feature = "test-support")]
                 frame_fallback_served: 0,
                 unpresented_frames: 0,
+                owes_glass: false,
                 unavailable_drawables: 0,
                 layouts_held_for_present: 0,
                 pending_drawable_size: None,
@@ -2531,13 +2543,12 @@ impl MacWindow {
             self.prepare_composited(&groups, &drawable)
         };
         let mut this = self.0.lock();
-        if composited.groups.len() < groups.len()
-            && this.in_frame_callback
-            && this.unpresented_frames < PRESENT_RETRIES
+        this.owes_glass = composited.groups.len() < groups.len()
             && !this.renderer.records_frames()
-            && let Some(size) = this.renderer.supplied_drawable_size()
-            && composited.missing_visible_glass(&groups, size)
-        {
+            && this
+                .frame_pixels()
+                .is_some_and(|size| composited.missing_visible_glass(&groups, size));
+        if this.owes_glass && this.in_frame_callback && this.unpresented_frames < PRESENT_RETRIES {
             this.renderer.set_frame_drawable(None);
             this.frame_drawable_discarded = true;
             this.unpresented_frames += 1;
@@ -4048,7 +4059,8 @@ impl PlatformWindow for MacWindow {
     }
 
     fn presented_stale_format(&self) -> bool {
-        self.0.lock().renderer.presented_stale_format()
+        let lock = self.0.lock();
+        lock.owes_glass || lock.renderer.presented_stale_format()
     }
 
     fn films_while_hidden(&self) -> bool {
