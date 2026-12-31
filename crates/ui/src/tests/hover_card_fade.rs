@@ -491,3 +491,41 @@ fn a_pointer_that_slips_off_the_card_and_back_leaves_it_alone(cx: &mut TestAppCo
     open.move_to(cx, outside);
     open.closes(cx, "below the card");
 }
+
+#[gpui::test]
+fn a_pointer_that_leaves_the_window_from_the_card_closes_it(cx: &mut TestAppContext) {
+    let open = OpenCard::new(cx);
+    open.move_to(cx, open.card.center());
+    open.stays_solid(cx, 300, "on the card");
+    let mut visual = open.browser.visual(cx);
+    visual.simulate_event(gpui::MouseExitEvent {
+        position: point(open.card.center().x, px(-5.)),
+        pressed_button: None,
+        modifiers: Modifiers::none(),
+    });
+    visual.run_until_parked();
+    open.closes(cx, "out of the window");
+}
+
+#[gpui::test]
+fn a_key_pressed_with_the_pointer_on_the_card_closes_it(cx: &mut TestAppContext) {
+    let open = OpenCard::new(cx);
+    open.move_to(cx, open.card.center());
+    open.stays_solid(cx, 300, "on the card");
+    open.browser.visual(cx).simulate_keystrokes("a");
+    open.closes(cx, "a key press");
+}
+
+#[gpui::test]
+fn crossing_the_next_tab_on_the_way_to_the_card_never_cuts_its_wait_short(cx: &mut TestAppContext) {
+    let open = OpenCard::new(cx);
+    let (row, card) = (open.row, open.card);
+    open.move_to(cx, point(row.center().x + px(12.), row.bottom() + px(4.)));
+    open.stays_solid(cx, 100, "on the next tab");
+    open.move_to(cx, card.center());
+    open.stays_solid(cx, 80, "on the card");
+    let below = point(card.center().x, card.bottom() + px(6.));
+    open.move_to(cx, below);
+    open.stays_solid(cx, 80, "below the card");
+    open.closes(cx, "below the card");
+}

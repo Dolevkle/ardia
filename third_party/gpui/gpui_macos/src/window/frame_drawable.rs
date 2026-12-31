@@ -121,13 +121,8 @@ impl FetchGate {
         }
     }
 
-    fn hold(&self) {
+    pub(super) fn hold(&self) {
         *self.0.0.lock() = true;
-    }
-
-    pub(super) fn hold_all(&self) -> Self {
-        self.hold();
-        self.clone()
     }
 
     pub(super) fn release(&self) {

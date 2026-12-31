@@ -114,15 +114,18 @@ impl Prepared {
         &self,
         groups: &[CompositedGroup],
         window: Size<DevicePixels>,
-    ) -> bool {
-        groups.iter().any(|group| {
-            group.glass.is_some()
-                && PixelRect::covering(group.bounds, window).is_some()
-                && !self
-                    .groups
-                    .iter()
-                    .any(|ready| ready.group.index == group.index)
-        })
+    ) -> Option<u64> {
+        groups
+            .iter()
+            .rfind(|group| {
+                group.glass.is_some()
+                    && PixelRect::covering(group.bounds, window).is_some()
+                    && !self
+                        .groups
+                        .iter()
+                        .any(|ready| ready.group.index == group.index)
+            })
+            .map(|group| group.key)
     }
 
     pub(super) fn none() -> Self {
@@ -910,7 +913,8 @@ impl CompositedHost {
     #[cfg(feature = "test-support")]
     pub(super) fn hold_fetches(&self) -> super::frame_drawable::FetchGate {
         self.cancel_prefetch();
-        self.gate.hold_all()
+        self.gate.hold();
+        self.gate.clone()
     }
 
     pub(super) fn set_deadline(&self, deadline: Instant) {
@@ -1297,17 +1301,33 @@ mod tests {
         let mut plain = group.clone();
         plain.glass = None;
         plain.index = 1;
-        assert!(!prepared.missing_visible_glass(std::slice::from_ref(&plain), window));
-        assert!(!prepared.missing_visible_glass(
-            std::slice::from_ref(&group),
-            size(DevicePixels(10), DevicePixels(10))
-        ));
-        assert!(prepared.missing_visible_glass(std::slice::from_ref(&group), window));
+        assert!(
+            prepared
+                .missing_visible_glass(std::slice::from_ref(&plain), window)
+                .is_none()
+        );
+        assert!(
+            prepared
+                .missing_visible_glass(
+                    std::slice::from_ref(&group),
+                    size(DevicePixels(10), DevicePixels(10))
+                )
+                .is_none()
+        );
+        assert!(
+            prepared
+                .missing_visible_glass(std::slice::from_ref(&group), window)
+                .is_some()
+        );
         prepared.groups.push(PreparedGroup {
             group: group.clone(),
             pixels: PixelRect::covering(group.bounds, window).unwrap(),
         });
-        assert!(!prepared.missing_visible_glass(&[group, plain], window));
+        assert!(
+            prepared
+                .missing_visible_glass(&[group, plain], window)
+                .is_none()
+        );
     }
 
     #[test]
