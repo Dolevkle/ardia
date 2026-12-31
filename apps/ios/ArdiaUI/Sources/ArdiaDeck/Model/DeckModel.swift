@@ -859,6 +859,11 @@ public final class DeckModel {
 
   public func toggleIncognito(reduceMotion: Bool) {
     app.haptics.play(.selection)
+    guard !side.isIncognito || snapshot.tabs.contains(where: { !$0.isPrivate }) else {
+      app.isIncognito = false
+      app.send(.closeDeck(selectedHasPage: false))
+      return
+    }
     slideSide(reduceMotion: reduceMotion)
     app.isIncognito = side.isIncognito
   }
