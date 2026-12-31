@@ -1361,6 +1361,36 @@ struct DeckModelTests {
     #expect(app.isIncognito == incognito)
   }
 
+  @Test(arguments: [false, true])
+  func `turning Incognito off with no regular tabs goes to the start page`(reduceMotion: Bool) {
+    let secret = CoreTab(id: "p1", url: "https://secret.example/", title: "Secret", isPrivate: true, lastActiveMs: 1)
+    let app = AppModel(core: PreviewCoreServices(tabs: [secret], selectedId: "p1"), haptics: Haptics(recordsPlayed: true))
+    let controller = DeckController(app: app)
+    app.send(.openDeck)
+    controller.enter()
+    #expect(controller.deck.side == .incognito)
+    controller.deck.toggleIncognito(reduceMotion: reduceMotion)
+    #expect(app.shell.surface == .start)
+    #expect(!app.isIncognito)
+    #expect(app.shell.search == nil && !app.startOpensSearch)
+    #expect(app.tabs.tabs.map(\.id) == ["p1"])
+    app.send(.openDeck)
+    controller.enter()
+    #expect(controller.deck.side == .incognito)
+    #expect(controller.deck.tabs.map(\.id) == ["p1"])
+  }
+
+  @Test func `turning Incognito off stays in Tabs while any Space has a regular tab`() {
+    app.send(.openDeck)
+    deck.selectSpace(Self.work)
+    #expect(deck.sideTabCount == 0)
+    deck.toggleIncognito(reduceMotion: true)
+    #expect(deck.side == .incognito && app.isIncognito)
+    deck.toggleIncognito(reduceMotion: true)
+    #expect(app.shell.surface == .deck)
+    #expect(deck.side == .normal && !app.isIncognito)
+  }
+
   @Test func `only the deck's Incognito switch sets the mode itself`() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/ArdiaDeck/Views/DeckRoot.swift").standardizedFileURL
     var text = try String(contentsOf: root, encoding: .utf8)

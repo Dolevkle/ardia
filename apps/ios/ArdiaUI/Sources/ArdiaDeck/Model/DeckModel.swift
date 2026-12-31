@@ -857,6 +857,12 @@ public final class DeckModel {
     if pageKey != outgoing.key { slide(from: outgoing) }
   }
 
+  public func toggleIncognito(reduceMotion: Bool) {
+    app.haptics.play(.selection)
+    slideSide(reduceMotion: reduceMotion)
+    app.isIncognito = side.isIncognito
+  }
+
   public func slideSide(reduceMotion: Bool) {
     guard !reduceMotion, !isSpacePaging else {
       switchSide()
