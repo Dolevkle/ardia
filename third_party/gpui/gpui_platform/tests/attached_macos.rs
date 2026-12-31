@@ -159,6 +159,7 @@ mod macos {
         glass_that_missed_its_frame_is_drawn_again_until_it_shows,
         a_card_waits_for_late_glass_instead_of_showing_without_it,
         a_card_waits_for_late_glass_while_the_last_frame_is_still_on_its_way,
+        a_card_waits_for_late_glass_after_a_screen_notice_that_changes_no_size,
         own_window_presents_native_view_motion_with_the_transaction,
         own_window_shows_fading_materials_at_their_own_alpha,
         own_window_fades_a_material_and_its_content_as_one_layer,
@@ -4503,6 +4504,45 @@ mod macos {
         card.show_new_card();
         run_main_queue(0.02);
         stall.release();
+        drop(hold);
+        let shows_newest_card = || {
+            let state = card.window.debug_state();
+            let skipped = state["renderer"]["deferred_presents_superseded"].as_u64();
+            let shown = state["composited_groups"]["shown"].as_u64();
+            state["composited_groups"]["placed"] == 1
+                && shown.unwrap() + skipped.unwrap() >= card.key.get()
+        };
+        assert!(
+            run_main_queue_until(shows_newest_card),
+            "the card shows once its glass lands: {}",
+            card.window.debug_state()
+        );
+        assert_eq!(
+            card.frames_without_glass(),
+            before,
+            "no frame shows the card without its glass"
+        );
+    }
+
+    fn a_card_waits_for_late_glass_after_a_screen_notice_that_changes_no_size() {
+        let platform = MacPlatform::new_attached();
+        let card = CardWindow::open(platform.as_ref(), 149);
+        let before = card.frames_without_glass();
+        let hold = gpui_macos::hold_group_drawable_fetches(&*card.window).expect("hold the glass");
+        unsafe {
+            let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+            let name: *mut AnyObject = msg_send![
+                class!(NSString),
+                stringWithUTF8String: c"NSWindowDidChangeScreenNotification".as_ptr()
+            ];
+            let _: () = msg_send![
+                center,
+                postNotificationName: name,
+                object: gpui_ns_window(&*card.window)
+            ];
+        }
+        card.show_new_card();
+        run_main_queue(0.02);
         drop(hold);
         assert!(
             run_main_queue_until(|| card.shows_glass()),

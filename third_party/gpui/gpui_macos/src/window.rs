@@ -878,6 +878,7 @@ pub(crate) struct MacWindowState {
     unavailable_drawables: u64,
     layouts_held_for_present: u64,
     pending_drawable_size: Option<Size<DevicePixels>>,
+    shown_drawable_size: Option<Size<DevicePixels>>,
     zoom_drawable_size: Option<Size<DevicePixels>>,
     link_frames_deferred_for_groups: u64,
     stall_recoveries: u64,
@@ -2220,6 +2221,7 @@ impl MacWindow {
                 unavailable_drawables: 0,
                 layouts_held_for_present: 0,
                 pending_drawable_size: None,
+                shown_drawable_size: None,
                 zoom_drawable_size: None,
                 link_frames_deferred_for_groups: 0,
                 stall_recoveries: 0,
@@ -2567,8 +2569,10 @@ impl MacWindow {
                     .is_some_and(|size| composited.missing_visible_glass(&groups, size));
             let hold_until = std::time::Instant::now() + GLASS_HOLD;
             this.glass_due = owes_glass.then(|| this.glass_due.unwrap_or(hold_until));
-            let resizes =
-                this.pending_drawable_size.is_some() || this.native_window().inLiveResize();
+            let resizes = this
+                .pending_drawable_size
+                .is_some_and(|size| this.shown_drawable_size != Some(size))
+                || this.native_window().inLiveResize();
             let retries = this.in_frame_callback || (this.in_commit_frame && !resizes);
             if retries && this.waits_for_glass() {
                 this.renderer.set_frame_drawable(None);
@@ -2763,7 +2767,9 @@ impl MacWindow {
             this.debug_stall.presented();
             this.fetch_service.presented();
             this.commit_frame_drew |= this.in_commit_frame;
-            this.pending_drawable_size = None;
+            if let Some(size) = this.pending_drawable_size.take() {
+                this.shown_drawable_size = Some(size);
+            }
             crate::fast::anchored_popup::drawn(&this);
             this.unpresented_frames = 0;
             let needs_idle_park = this.note_idle_park_activity();
