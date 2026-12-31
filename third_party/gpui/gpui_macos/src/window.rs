@@ -2567,7 +2567,8 @@ impl MacWindow {
                     .is_some_and(|size| composited.missing_visible_glass(&groups, size));
             let hold_until = std::time::Instant::now() + GLASS_HOLD;
             this.glass_due = owes_glass.then(|| this.glass_due.unwrap_or(hold_until));
-            let resizes = needs_full_layout || this.native_window().inLiveResize();
+            let resizes =
+                this.pending_drawable_size.is_some() || this.native_window().inLiveResize();
             let retries = this.in_frame_callback || (this.in_commit_frame && !resizes);
             if retries && this.waits_for_glass() {
                 this.renderer.set_frame_drawable(None);
