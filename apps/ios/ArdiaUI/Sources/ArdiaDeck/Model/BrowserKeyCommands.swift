@@ -36,7 +36,7 @@ public struct BrowserKeyCommands {
     guard isReady else { return nil }
     switch app.shell.surface {
     case .deck: return deck.focusedTab?.id
-    case .start where app.selectedTab?.isPrivate == true && !app.isIncognito: return nil
+    case .start where app.selectedTab?.isPrivate == true && app.selectedTab?.hasPage == true: return nil
     case .browsing, .start: return app.selectedTab?.id
     }
   }
