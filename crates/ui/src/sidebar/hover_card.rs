@@ -26,7 +26,7 @@ pub const GAP: f32 = theme::tokens::space::M;
 pub const PAD: f32 = theme::tokens::space::ML;
 pub const HEADER: f32 = 18.0;
 pub const WINDOW_MARGIN: f32 = theme::tokens::space::M;
-pub const LEAVE_TOWARD_MS: u64 = theme::motion::HOVER_CARD_LEAVE_TOWARD_MS;
+pub const LEAVE_MS: u64 = theme::motion::HOVER_CARD_LEAVE_MS;
 pub const ACTION_HEIGHT: f32 = crate::primitives::controls::ActionTileSize::Stacked.height();
 pub const ACTION_GAP: f32 = theme::tokens::space::XS;
 
@@ -92,6 +92,7 @@ pub struct CardState {
     pub leaving: Option<Shown>,
     fade: Option<Fade>,
     pub card_hovered: bool,
+    pub row_hovered: bool,
     pub anchors: HashMap<TabId, Bounds<Pixels>>,
     pub card: Option<Bounds<Pixels>>,
     pub exit: Option<Point<Pixels>>,
@@ -274,6 +275,7 @@ fn interrupt_state(window_key: &str) -> (bool, Option<LeaveHook>) {
         s.leaving = None;
         s.fade = None;
         s.card_hovered = false;
+        s.row_hovered = false;
         s.card = None;
         s.exit = None;
         s.aiming = false;
@@ -341,6 +343,7 @@ pub fn dismiss(window_key: &str, window: &mut Window, cx: &mut App) {
     let leaving = with_state(window_key, |s| {
         s.pending = None;
         s.card_hovered = false;
+        s.row_hovered = false;
         s.generation += 1;
         s.aim_generation += 1;
         s.aiming = false;
@@ -460,12 +463,26 @@ fn row_hovered(
         }
         let now = crate::sidebar::motion_clock::now_in(cx);
         let still = crate::sidebar::motion_clock::still();
+        let came_back = with_state(window_key, |s| {
+            if s.shown.as_ref().is_none_or(|shown| &shown.tab != tab) {
+                return false;
+            }
+            s.row_hovered = true;
+            s.exit = None;
+            s.aim_generation += 1;
+            s.aiming = false;
+            s.aim_row = None;
+            true
+        });
+        if came_back {
+            return;
+        }
         let resumed = with_state(window_key, |s| {
             let same_leaving = s
                 .leaving
                 .as_ref()
                 .is_some_and(|leaving| &leaving.tab == tab);
-            if !same_leaving || s.shown.is_some() {
+            if !same_leaving {
                 return false;
             }
             let Some(leaving) = s.leaving.take() else {
@@ -482,9 +499,10 @@ fn row_hovered(
             s.shown = Some(Shown {
                 tab: leaving.tab,
                 anchor: s.anchors.get(tab).copied().unwrap_or(leaving.anchor),
-                generation: s.generation,
+                generation: leaving.generation,
                 calendar_preview,
             });
+            s.row_hovered = true;
             true
         });
         if resumed {
@@ -562,6 +580,7 @@ fn row_hovered(
                         generation,
                         calendar_preview,
                     });
+                    s.row_hovered = true;
                     if !crate::sidebar::group_list::is_group_panel_key(&target) {
                         crate::press_telemetry::note_hover_card_shown();
                     }
@@ -585,30 +604,35 @@ fn row_hovered(
         return;
     };
     let mouse = window.mouse_position();
-    let card = with_state(window_key, |s| {
+    with_state(window_key, |s| {
+        s.row_hovered = false;
         s.exit = Some(mouse);
-        s.card
     });
-    let crossing = calendar_crossing(&shown, mouse, side);
-    if !crossing && left_away_from_card(shown.anchor, card, mouse, side) {
-        dismiss(window_key, window, cx);
-        return;
-    }
-    let key = window_key.to_owned();
-    let generation = shown.generation;
-    let wait = Duration::from_millis(if crossing {
+    let wait = if calendar_crossing(&shown, mouse, side) {
         CALENDAR_CROSSING_DEBOUNCE_MS
     } else {
-        LEAVE_TOWARD_MS
+        LEAVE_MS
+    };
+    dismiss_unless_back(window_key, wait, window, cx);
+}
+
+fn dismiss_unless_back(window_key: &str, wait: u64, window: &mut Window, cx: &mut App) {
+    let leave = with_state(window_key, |s| {
+        s.leave_generation += 1;
+        s.leave_generation
     });
+    let key = window_key.to_owned();
+    let wait = Duration::from_millis(wait);
     window
         .spawn(cx, async move |cx| {
             cx.background_executor().timer(wait).await;
             let _ = cx.update(|window, cx| {
                 let stale = with_state(&key, |s| {
-                    !pointer_in_card(s, window.mouse_position())
+                    s.leave_generation == leave
+                        && s.shown.is_some()
+                        && !s.row_hovered
                         && !s.aiming
-                        && s.shown.as_ref().is_some_and(|x| x.generation == generation)
+                        && !pointer_in_card(s, window.mouse_position())
                 }) && !mini_held(&key);
                 if stale {
                     dismiss(&key, window, cx);
@@ -620,7 +644,6 @@ fn row_hovered(
 
 pub const AIM_HOLD_DEBOUNCE_MS: u64 = 200;
 const CALENDAR_CROSSING_DEBOUNCE_MS: u64 = 300;
-const EXIT_SLOP: f32 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CardReach {
@@ -659,24 +682,6 @@ pub fn card_reach(card: Bounds<Pixels>, from: Point<Pixels>, p: Point<Pixels>) -
     } else {
         CardReach::Aiming
     }
-}
-
-pub fn left_away_from_card(
-    anchor: Bounds<Pixels>,
-    card: Option<Bounds<Pixels>>,
-    exit: Point<Pixels>,
-    side: SidebarSide,
-) -> bool {
-    let card_on_right = card.map_or(side == SidebarSide::Left, |card| {
-        card.origin.x >= anchor.right()
-    });
-    let slop = crate::scale::px(EXIT_SLOP);
-    let behind = if card_on_right {
-        exit.x <= anchor.origin.x + slop
-    } else {
-        exit.x >= anchor.right() - slop
-    };
-    behind || exit.y <= anchor.origin.y + slop
 }
 
 fn calendar_crossing(shown: &Shown, pointer: Point<Pixels>, side: SidebarSide) -> bool {
@@ -761,7 +766,7 @@ fn card_hover(key: String, generation: u64) -> impl Fn(&bool, &mut Window, &mut 
             was_hovered && !*hovered
         }) && !mini_held(&key);
         if left {
-            dismiss(&key, window, cx);
+            dismiss_unless_back(&key, LEAVE_MS, window, cx);
         }
     }
 }
