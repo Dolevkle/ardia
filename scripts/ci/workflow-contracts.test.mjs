@@ -251,11 +251,6 @@ test("macOS CI gives the native test runner every workspace crate, with goldens 
   assert.equal(native.if, "inputs.mode == 'ci'");
   assert.equal(native.env.ARDIA_GOLDENS, "check");
   assert.ok(native.env.GPUI_TESTS_DEADLINE / 60 < native["timeout-minutes"] && native["timeout-minutes"] < limit);
-  for (const command of [
-    "node --test engine/tests/invisible-window-pin.test.mjs",
-    "cargo clippy --locked --workspace --exclude 'gpui*' --no-deps --all-targets -- -D warnings",
-    "cargo test --locked -p gpui_platform --no-run",
-  ]) assert.ok(lines.includes(command), command);
   const upload = steps[steps.indexOf(native) + 1];
   assert.equal(upload.if, "failure() && inputs.mode == 'ci'");
   assert.equal(upload.with.path, native.env.ARDIA_GOLDENS_OUT);
@@ -264,7 +259,7 @@ test("macOS CI gives the native test runner every workspace crate, with goldens 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, "cargo"), `#!/bin/sh\necho '{"packages":[{"name":"ui"},{"name":"app"},{"name":"gpui_macos"}]}'\n`, { mode: 0o755 });
   const at = lines.findIndex((line) => line.startsWith("crates="));
-  assert.ok(at > 0 && lines.length === at + 2);
+  assert.ok(at === 0 && lines.length === at + 2);
   const script = lines.slice(at).join("\n").replace("python3 -I scripts/ci/test-runner.py", "printf '%s\\n'");
   const run = (path) => spawnSync("bash", ["-ec", script], { encoding: "utf8", env: { ...process.env, PATH: path, RUNNER_TEMP: dir } });
   const { status, stdout, stderr } = run(`${dir}:${process.env.PATH}`);
@@ -294,6 +289,33 @@ test("labeling a pull request land starts CI only while it is a draft, and other
   }
   const { evaluate: land } = workflow("pr-gate.yml").jobs;
   assert.ok(JSON.parse(land.if.match(/fromJSON\('(\[[^']*\])'\), github\.event\.label\.name/)[1]).includes("land"), "the Land gate reads the label itself");
+});
+
+test("Rust CI runs every doctest and test shard on pull requests and pushes, and verifies every shard's report", () => {
+  const { "rust-build": build, "rust-tests": shards, "rust-verify": verify } = workflow("ci.yml").jobs;
+  const running = (job, text) => {
+    const found = job.steps.filter(({ run }) => run?.includes(text));
+    assert.equal(found.length, 1, text);
+    assert.equal(found[0].if, undefined, text);
+    return found[0].run.trim().split("\n").at(-1);
+  };
+  for (const job of [build, shards, verify]) assert.equal(job.if, "needs.gate.outputs.run == 'true' && needs.gate.outputs.rust == 'true'");
+  assert.equal(
+    running(build, "test-runner.py linux-build "),
+    'python3 -I scripts/ci/test-runner.py linux-build "$RUNNER_TEMP/rust-tests" --crates "$CRATES" --harnesses --visual',
+    "the build that packs the tests runs every crate's doctests",
+  );
+  running(shards, "test-runner.py linux ");
+  const { shard } = shards.strategy.matrix;
+  assert.deepEqual(Object.keys(shards.strategy.matrix), ["shard"]);
+  assert.equal(new Set(shard).size, shard.length);
+  const report = shards.steps.find((step) => step.with?.name === "rust-report-${{ matrix.shard }}");
+  assert.equal(report.if, undefined);
+  assert.equal(report.with.path, "${{ runner.temp }}/linux-${{ matrix.shard }}.json");
+  assert.equal(report.with["if-no-files-found"], "error");
+  const reports = verify.steps.find(({ uses }) => uses?.startsWith("actions/download-artifact@")).with;
+  assert.deepEqual([reports.pattern, reports["merge-multiple"]], ["rust-report-*", true]);
+  assert.equal(running(verify, "test-runner.py verify-linux "), 'python3 -I scripts/ci/test-runner.py verify-linux "$RUNNER_TEMP"/reports/linux-*.json');
 });
 
 test("the CLI jobs in CI split every check and test file over parallel jobs, each running once per platform", () => {

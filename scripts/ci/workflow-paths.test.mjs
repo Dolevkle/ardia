@@ -58,14 +58,34 @@ test("only Rust lanes format, and every lane uses the scoped lint runners", () =
 });
 
 test("Windows engine checks run the shared launch and tab activation tests even when Linux is skipped", () => {
-  const windows = readYaml("../actions/checks/action.yml").runs.steps.find((step) => step.name === "Windows engine input checks");
-  assert.equal(windows.if, "inputs.windows == 'true'");
-  const modules = windows.run.match(/^launch \S+ bash -c 'cd engine\/linux\/tests && python3 -m unittest ([^']+)'$/m)[1].split(/\s+/);
+  const checks = readYaml("../actions/checks/action.yml").runs.steps.find((step) => step.name === "Repository checks");
+  assert.equal(checks.if, undefined);
+  assert.equal(checks.env.WINDOWS_INPUTS, "${{ inputs.windows }}");
+  const windows = checks.run.match(/^if \[ "\$WINDOWS_INPUTS" = true \]; then\n([\s\S]*?)^fi$/m)[1];
+  const modules = windows.match(/^ {2}launch \S+ bash -c 'cd engine\/linux\/tests && python3 -m unittest ([^']+)'$/m)[1].split(/\s+/);
   for (const name of ["test_launch_switches", "test_extension_tab_activation"]) assert.ok(modules.includes(name), name);
 });
 
+test("Land and the shepherd use the same documented UI approvers on the default branch", () => {
+  const file = ".github/UI_APPROVERS.td";
+  const logins = readFileSync(path(file), "utf8").trim().split(/\s+/);
+  assert.deepEqual(logins, ["mantrakp04", "shivamhwp", "araeyn"]);
+  for (const doc of ["AGENTS.md", ".agents/guides/landing.md", ".agents/guides/git-and-prs.md"]) {
+    const text = readFileSync(path(doc), "utf8");
+    assert.ok(text.includes(file), doc);
+    for (const login of logins) assert.ok(text.includes("@" + login), doc);
+  }
+  const land = workflows["pr-gate"].jobs;
+  const shepherd = workflows.maintenance.jobs.shepherd;
+  for (const job of [land.evaluate, land.sweep, land.labels, shepherd]) {
+    const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@")).with;
+    assert.equal(checkout.ref, "${{ github.event.repository.default_branch }}");
+    assert.ok(checkout["sparse-checkout"].split("\n").some((line) => line === ".github" || line === "/" + file));
+  }
+});
+
 test("shared checks have the history needed to verify Windows engine pins", () => {
-  for (const job of [ci.jobs.checks, ci.jobs["root-tests"], release.jobs["generalized-tests"]]) {
+  for (const job of [ci.jobs.checks, ci.jobs["root-tests"]]) {
     const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@")).with;
     assert.equal(checkout["fetch-depth"], 0);
     assert.equal(checkout.filter, undefined, "the filtered root suite checkout could stall (#19220)");
@@ -79,12 +99,12 @@ test("CI splits the root and Linux Rust tests over runners without leaving any o
   const step = (job, text) => job.steps.find(({ run }) => run?.includes(text));
   const inputs = checks.steps.find(({ uses }) => uses === "./.github/actions/checks").with;
   assert.deepEqual([inputs.root, inputs.rust], ["false", "false"]);
-  assert.deepEqual([action.inputs.root.default, action.inputs.rust.default], ["true", "true"], "a release still runs both");
+  assert.deepEqual([action.inputs.root.default, action.inputs.rust.default], ["true", "true"]);
   assert.equal(action.runs.steps.find(({ run }) => run === "pnpm run test:root").if, "inputs.root == 'true'");
 
   assert.equal(root.if, "needs.gate.outputs.run == 'true'");
   assert.deepEqual(root.strategy.matrix.shard, chooseShards({ full: true }));
-  assert.deepEqual(step(root, "select-root-tests.mjs --run").env, { FULL_CI: "true", SHARD: "${{ matrix.shard }}", SHARDS: "${{ strategy.job-total }}" });
+  assert.deepEqual(step(root, "select-root-tests.mjs --run").env, { ARDIA_REQUIRE_CRASH_FIXTURES: "1", FULL_CI: "true", SHARD: "${{ matrix.shard }}", SHARDS: "${{ strategy.job-total }}" });
   const install = action.runs.steps.find(({ name }) => name === "Install dependencies").run;
   assert.equal(step(root, "pnpm install").run.trim(), install.trim());
 
@@ -125,6 +145,23 @@ test("CI splits the root and Linux Rust tests over runners without leaving any o
   }
 });
 
+test("root tests require the crash-report fixtures and give them a loopback-only namespace on Blacksmith", () => {
+  const job = ci.jobs["root-tests"];
+  assert.match(job["runs-on"], /^blacksmith-\d+vcpu-ubuntu-2404$/);
+  const step = job.steps.find((step) => step.run === "node scripts/ci/select-root-tests.mjs --run");
+  const loopback = job.steps.find((step) => step.run === "sudo sysctl -w net.core.fb_tunnels_only_for_init_net=2");
+  assert.ok(loopback && job.steps.indexOf(loopback) < job.steps.indexOf(step));
+  assert.equal(loopback.if, undefined);
+  assert.equal(step.env.ARDIA_REQUIRE_CRASH_FIXTURES, "1");
+  const file = "scripts/build/linux/crash-report-test.test.mjs";
+  const result = spawnSync(process.execPath, ["--test", "--test-name-pattern=with a made-up app", file], {
+    env: { ...step.env, PATH: "" },
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout + result.stderr, /loopback-only network namespace/);
+});
+
 test("Linux and Windows build versioned release hosts and consume the prepared blocker", () => {
   for (const os of ["linux", "windows"]) {
     const { env, jobs } = workflows["_os-" + os];
@@ -155,6 +192,43 @@ test("mobile and Arch jobs reference checked-in release inputs", () => {
   const arch = release.jobs.publish.steps.find((step) => step.run?.includes("/linux/arch/build-package.sh"));
   const key = "scripts/linux/linux-update.pem";
   assert.ok(existsSync(path(key)) && arch.run.includes('$PWD/' + key + ':/' + key + ':ro'));
+});
+
+test("main keeps one running push and the newest pending push while PRs cancel by ref", () => {
+  const evaluate = (value, github) => typeof value === "boolean" ? value :
+    new Function("github", "return " + (value.match(/\$\{\{(.+)\}\}/)?.[1] ?? value))(github);
+  const queue = (github) => [evaluate(ci.concurrency.group, github), evaluate(ci.concurrency["cancel-in-progress"], github)];
+  assert.equal(ci.concurrency.queue, undefined);
+  const main = "refs/heads/main";
+  for (const run_id of [1, 2, 3]) {
+    assert.deepEqual(queue({ event_name: "push", ref: main, event: {}, run_id }), [main, false]);
+    for (const draft of [false, true]) {
+      for (const action of ci.on.pull_request.types) {
+        for (const name of action === "labeled" ? ["full-ci", "land", "hold"] : [""]) {
+          const ref = "refs/pull/9/merge";
+          const event = { action, label: { name }, pull_request: { draft } };
+          const github = { event_name: "pull_request", ref, event, run_id };
+          assert.deepEqual(queue(github), [evaluate(ci.jobs.gate.if, github) ? ref : run_id, true], action + " " + name);
+        }
+      }
+    }
+  }
+});
+
+test("only pushes give the planner a token and all push selectors share its base", () => {
+  const { gate, checks, macos } = ci.jobs;
+  const step = (id) => gate.steps.find((step) => step.id === id);
+  assert.equal(gate.permissions.actions, "read");
+  assert.equal(ci.permissions.actions, undefined);
+  assert.equal(step("plan").env.GH_TOKEN, "${{ github.event_name == 'push' && github.token || '' }}");
+  assert.equal(gate.outputs.base_sha, "${{ steps.plan.outputs.base_sha }}");
+  for (const id of ["mac-keyboard", "mac-scripts"]) assert.equal(step(id).env.BASE_SHA, gate.outputs.base_sha);
+  assert.equal(checks.steps.find((step) => step.uses === "./.github/actions/checks").env.BASE_SHA, "${{ needs.gate.outputs.base_sha }}");
+  const pins = readFileSync(path("engine/windows/prebuilt_test.py"), "utf8");
+  assert.match(pins, /rollback_problem\(build.REPO, .*pushed_from\(\)/);
+  assert.equal(macos.with.base_sha, "${{ needs.gate.outputs.base_sha }}");
+  const { steps } = workflows["_os-macos"].jobs.scripts;
+  assert.equal(steps.find((step) => step.run?.includes("--run-mac")).env.BASE_SHA, "${{ inputs.base_sha }}");
 });
 
 test("one path classifier controls all CI lanes", () => {
@@ -195,7 +269,7 @@ for (const os of platforms) {
     assert.match(jobs.sign.if, /inputs.mode == 'release' && github.event_name == 'workflow_dispatch' && github.ref == 'refs\/heads\/main'/);
     assert.deepEqual(jobs.test.needs, ["build", "sign"]);
     if (os === "macos") {
-      assert.ok(jobs.test.if.includes("(inputs.mode == 'release' && needs.sign.result == 'success') || (inputs.mode == 'ci' && (inputs.mac_keyboard || inputs.mac_scripts))"));
+      assert.ok(jobs.test.if.includes("(inputs.mode == 'release' && needs.sign.result == 'success') || (inputs.mode == 'ci' && inputs.mac_keyboard)"));
     } else {
       assert.ok(jobs.test.if.includes("inputs.mode == 'ci' || needs.sign.result == 'success'"));
     }
@@ -210,7 +284,7 @@ test("release gates only permit an explicit performance skip after all platform 
   assert.equal(inputs.dry_run.default, true);
   assert.equal(inputs.skip_perf.default, false);
   const { publish, "perf-gate": perf } = release.jobs;
-  assert.deepEqual(perf.needs, platforms);
+  assert.deepEqual(perf.needs, ["generalized-tests", "macos"]);
   assert.deepEqual(publish.needs, ["generalized-tests", ...platforms, "perf-gate"]);
   assert.equal(inputs.from_run.default, "");
   assert.ok(publish.if.includes("needs.generalized-tests.result == 'success'"));
@@ -218,7 +292,7 @@ test("release gates only permit an explicit performance skip after all platform 
   for (const os of platforms) assert.ok(publish.if.includes("needs." + os + ".result == 'success'"));
   assert.match(publish.if, /needs.perf-gate.result == 'success' \|\| \(inputs.skip_perf && needs.perf-gate.result == 'skipped'\)/);
   for (const step of publish.steps.filter((step) => step.run?.includes("git push origin"))) assert.match(step.if, /!inputs.dry_run/);
-  const assets = publish.steps.filter((step) => step.uses?.startsWith("actions/download-artifact@")).map((step) => step.with.name);
+  const assets = [...publish.steps.find((step) => step.name === "Download the platform artifacts").run.matchAll(/^start ([\w-]+) /gm)].map((match) => match[1]);
   assert.deepEqual(assets.sort(), ["linux-arm64", "linux-x64", "macos-arm64", "macos-x64", "windows"]);
 });
 
@@ -308,30 +382,24 @@ test("each Windows build saves its own Cargo cache without compressing it twice"
   assert.ok(tests.run.includes("mv target/windows-incremental target/debug/incremental"));
 });
 
-test("macOS CI warms a separate Cargo cache on main after both AppKit checks pass", () => {
-  const { build, test: { steps } } = workflows["_os-macos"].jobs;
+test("the daily AppKit check saves its own Cargo cache after both tests pass", () => {
+  const { build } = workflows["_os-macos"].jobs;
   const rustEnv = (step) => step.uses === "./.github/actions/rust-env";
+  const daily = workflows.maintenance.jobs["warm-appkit-cache"];
+  assert.ok(daily, "main runs both AppKit tests every day, even when no keyboard file changes");
+  assert.equal(daily["runs-on"], "macos-26");
+  const { steps } = daily;
   const restore = steps.find(rustEnv);
   const keyboard = steps.find((step) => step.env?.ARDIA_REQUIRE_KEYBOARD === "1");
   const save = steps.find((step) => step.uses === "./.github/actions/rust-cache-save");
-  assert.ok(save, "the AppKit job restores a cache it never saves");
   assert.ok(steps.indexOf(restore) < steps.indexOf(keyboard) && steps.indexOf(keyboard) < steps.indexOf(save));
-  assert.equal(restore.if, "inputs.mode == 'ci' && inputs.mac_keyboard");
-  assert.equal(keyboard.if, restore.if);
   assert.match(keyboard.run, /scripts\/ci\/desktop\.sh keyboard\s+cargo test --locked -p engine --test appkit_main_thread/);
   assert.notEqual(restore.with.cache_prefix, build.steps.find(rustEnv).with.cache_prefix);
-  assert.equal(save.if, "inputs.mode == 'ci' && inputs.mac_keyboard && github.event_name == 'push' && github.ref == 'refs/heads/main'");
+  assert.equal(save.if, "github.ref == 'refs/heads/main' && !inputs.dry_run");
   assert.ok(restore.id);
   for (const key of ["key_prefix", "lock", "save", "main_scope"]) {
     assert.equal(save.with[key], "${{ steps." + restore.id + ".outputs." + key + " }}");
   }
-  const daily = workflows.maintenance.jobs["warm-appkit-cache"];
-  assert.ok(daily, "daily AppKit cache warm job keeps the cache fresh when main doesn't touch keyboard files");
-  assert.equal(daily["runs-on"], "macos-26");
-  const dailyRestore = daily.steps.find(rustEnv);
-  const dailySave = daily.steps.find((step) => step.uses === "./.github/actions/rust-cache-save");
-  assert.equal(dailyRestore.with.cache_prefix, restore.with.cache_prefix);
-  assert.equal(dailySave.if, "github.ref == 'refs/heads/main' && !inputs.dry_run");
 });
 
 test("desktop CI lints first-party crates without vendored GPUI, Linux runs the portable tests, and macOS and Windows run their native ones", () => {
@@ -339,8 +407,8 @@ test("desktop CI lints first-party crates without vendored GPUI, Linux runs the 
   for (const [name, steps] of [
     ["linux", readYaml("../actions/checks/action.yml").runs.steps],
     ["linux CI", ci.jobs["rust-lint"].steps],
-    ["macos", workflows["_os-macos"].jobs.build.steps],
-    ["windows", workflows["_os-windows"].jobs.check.steps],
+    ["macos", ["clippy", "build"].flatMap((id) => workflows["_os-macos"].jobs[id].steps)],
+    ["windows", ["clippy", "check"].flatMap((id) => workflows["_os-windows"].jobs[id].steps)],
   ]) {
     const commands = steps.flatMap((step) => step.run?.split("\n") ?? []);
     assert.ok(commands.includes(`cargo clippy ${clippyScope} --no-deps --all-targets -- -D warnings`), name);
@@ -372,6 +440,60 @@ test("desktop CI lints first-party crates without vendored GPUI, Linux runs the 
       assert.equal(app.if, undefined);
       assert.ok(app.run.includes('cargo build --locked --release -p app-host --target "$TARGET"'));
     }
+  }
+});
+
+test("Blacksmith compiles both AppKit tests and the unlocked Mac runs those binaries", () => {
+  const { build, test } = workflows["_os-macos"].jobs;
+  assert.equal(build["runs-on"], "blacksmith-12vcpu-macos-27");
+  const native = build.steps.find((step) => step.run === 'scripts/ci/desktop.sh keyboard-build "$RUNNER_TEMP/appkit-tests"');
+  const upload = build.steps.find((step) => step.with?.name === "appkit-tests");
+  const download = test.steps.find((step) => step.with?.name === "appkit-tests");
+  assert.ok(build.steps.indexOf(upload) > build.steps.indexOf(native));
+  assert.match(upload.uses, /^actions\/upload-artifact@/);
+  assert.match(download.uses, /^actions\/download-artifact@/);
+  for (const step of [native, upload, download]) assert.equal(step.if, "inputs.mode == 'ci' && inputs.mac_keyboard");
+  assert.equal(upload.with["if-no-files-found"], "error");
+  assert.equal(upload.with.path, download.with.path);
+  assert.equal(download.with["run-id"], undefined);
+  const run = test.steps.find((step) => step.run === "scripts/ci/desktop.sh keyboard");
+  assert.ok(test.steps.indexOf(run) > test.steps.indexOf(download));
+  assert.equal(run.if, "inputs.mode == 'ci' && inputs.mac_keyboard");
+  assert.equal(run.env.APPKIT_TEST_DIR, download.with.path);
+  assert.equal(run.env.ARDIA_REQUIRE_KEYBOARD, "1");
+  assert.doesNotMatch(JSON.stringify(test.steps), /cargo test|rust-env/);
+});
+
+test("the AppKit handoff selects Cargo test executables and propagates harness failures", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "appkit tests-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, "artifact");
+  const env = { ...process.env, PATH: dir + ":" + process.env.PATH, APPKIT_TEST_DIR: out, ARDIA_REQUIRE_KEYBOARD: "1" };
+  const run = (...args) => spawnSync("bash", ["scripts/ci/desktop.sh", ...args], { encoding: "utf8", env });
+  const names = ["question_keeps_keyboard", "appkit_main_thread"];
+  const targets = names.map((name) => {
+    const executable = join(dir, name + "-hash");
+    writeFileSync(executable, '#!/bin/bash\necho "${0##*/}:$ARDIA_REQUIRE_KEYBOARD"\n', { mode: 0o644 });
+    return { reason: "compiler-artifact", target: { name, kind: ["test"] }, executable };
+  });
+  writeFileSync(join(dir, "cargo"), '#!/bin/bash\ncat "$APPKIT_TEST_DIR.json"\n', { mode: 0o755 });
+  const stage = (records) => {
+    writeFileSync(out + ".json", records.map((record) => JSON.stringify(record)).join("\n"));
+    return run("keyboard-build", out);
+  };
+  assert.notEqual(stage(targets.slice(0, 1)).status, 0);
+  assert.notEqual(stage([...targets, { ...targets[0], executable: targets[1].executable }]).status, 0);
+  const build = stage([...targets, { reason: "build-finished", success: true }]);
+  assert.equal(build.status, 0, build.stderr);
+  const result = run("keyboard");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.trim().split("\n"), names.map((name) => name + ":1"));
+  for (const [index, name] of names.entries()) {
+    writeFileSync(join(out, name), "#!/bin/bash\nexit 17\n");
+    const failure = run("keyboard");
+    assert.equal(failure.status, 17);
+    assert.equal(failure.stdout, index === 0 ? "" : names[0] + ":1\n");
+    assert.equal(stage(targets).status, 0);
   }
 });
 

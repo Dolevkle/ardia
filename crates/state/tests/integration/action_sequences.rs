@@ -3210,6 +3210,31 @@ fn an_undone_clear_after_reopening_a_cleaned_copy_leaves_no_key_shared() {
 }
 
 #[test]
+fn ungrouping_keeps_a_sleeping_pin_after_closing_duplicates() {
+    use Op::*;
+    replay(&[
+        Settings(74),
+        TidyPins(0),
+        AddToGroup(0, 0),
+        Navigate(0),
+        Activate(0),
+        GroupTabs(vec![0], true),
+        Close(vec![0], false),
+        Reopen(None),
+        Commit(114, false),
+        DropIntoSplit(76, 45, 0),
+        OpenWindow(0, true),
+        CloseElsewhere(vec![0], false),
+        AddToGroup(0, 2),
+        NewTab(0, false, None, false),
+        Close(vec![218], false),
+        Reopen(None),
+        CloseDuplicates(0),
+        Ungroup(0),
+    ]);
+}
+
+#[test]
 fn moving_a_shared_tab_behind_keeps_the_destination_page() {
     use Op::*;
     replay(&[
@@ -3259,4 +3284,33 @@ fn replay_background_move_19488() {
         RestoreLayout(14, 43, true),
         MoveBehind(67, 20, None),
     ]);
+}
+
+#[test]
+fn background_move_keeps_the_selected_shared_page() {
+    use Lane::*;
+    use Op::*;
+    let ops = [
+        DropTabsInProfile(vec![0], 0, None, Row),
+        AddToGroup(0, 0),
+        SplitBeside(0, 0),
+        Settings(221),
+        Activate(0),
+        RemovePane(0),
+        Activate(0),
+        SplitPane(0, 0),
+        SplitPane(0, 0),
+        Navigate(28),
+        NewTab(0, true, None, false),
+        Close(vec![35], false),
+        CloseElsewhere(vec![7, 3], false),
+        NewTab(0, true, None, false),
+        OpenWindow(0, false),
+        SplitPane(55, 0),
+        Pin(9, 0),
+        Activate(26),
+        MoveBehind(63, 1, None),
+    ];
+    let checked = keeps_the_state_consistent(&ops);
+    assert!(checked.is_ok(), "{checked:?}");
 }
