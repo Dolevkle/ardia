@@ -653,6 +653,7 @@ public final class AppModel {
     switch restoration.surface {
     case .deck:
       if !tabs.tabs.isEmpty { send(.openDeck, by: .app) }
+    case .start where tabs.selected?.isPrivate == true: break
     case .browsing, .start: send(.showSelectedTab(hasPage: hasPage), by: .app)
     }
     if let sheet = restoration.sheet { send(.present(sheet), by: .app) }

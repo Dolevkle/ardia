@@ -862,6 +862,7 @@ public final class DeckModel {
     guard !side.isIncognito || snapshot.tabs.contains(where: { !$0.isPrivate }) else {
       app.isIncognito = false
       app.send(.closeDeck(selectedHasPage: false))
+      setQuery("")
       return
     }
     slideSide(reduceMotion: reduceMotion)

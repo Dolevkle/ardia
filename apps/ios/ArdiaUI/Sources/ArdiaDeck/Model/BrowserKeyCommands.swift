@@ -34,7 +34,11 @@ public struct BrowserKeyCommands {
 
   private var closingID: String? {
     guard isReady else { return nil }
-    return app.shell.surface == .deck ? deck.focusedTab?.id : app.selectedTab?.id
+    switch app.shell.surface {
+    case .deck: return deck.focusedTab?.id
+    case .start where app.selectedTab?.isPrivate == true && !app.isIncognito: return nil
+    case .browsing, .start: return app.selectedTab?.id
+    }
   }
 
   public func isEnabled(_ command: BrowserKeyCommand) -> Bool {
