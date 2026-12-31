@@ -873,6 +873,7 @@ pub(crate) struct MacWindowState {
     frame_fallback_served: u32,
     unpresented_frames: u32,
     glass_due: Option<std::time::Instant>,
+    glass_hold: std::time::Duration,
     held_drawable: Option<frame_drawable::Drawable>,
     frames_without_glass: u64,
     unavailable_drawables: u64,
@@ -2216,6 +2217,7 @@ impl MacWindow {
                 frame_fallback_served: 0,
                 unpresented_frames: 0,
                 glass_due: None,
+                glass_hold: GLASS_HOLD,
                 held_drawable: None,
                 frames_without_glass: 0,
                 unavailable_drawables: 0,
@@ -2467,6 +2469,7 @@ impl MacWindow {
         let mut this = self.0.lock();
         if this.keeps_drawables_parked() {
             this.unpresented_frames = 0;
+            this.glass_due = None;
             self.place_native_views_unseen(this, scene);
             return false;
         }
@@ -2567,7 +2570,7 @@ impl MacWindow {
                 && this
                     .frame_pixels()
                     .is_some_and(|size| composited.missing_visible_glass(&groups, size));
-            let hold_until = std::time::Instant::now() + GLASS_HOLD;
+            let hold_until = std::time::Instant::now() + this.glass_hold;
             this.glass_due = owes_glass.then(|| this.glass_due.unwrap_or(hold_until));
             let resizes = this
                 .pending_drawable_size
@@ -4095,7 +4098,7 @@ impl PlatformWindow for MacWindow {
 
     fn awaits_presentation(&self) -> bool {
         let lock = self.0.lock();
-        (1..=PRESENT_RETRIES).contains(&lock.unpresented_frames) || lock.waits_for_glass()
+        (1..=PRESENT_RETRIES).contains(&lock.unpresented_frames) || lock.glass_due.is_some()
     }
 
     fn presented_stale_format(&self) -> bool {
@@ -5039,6 +5042,12 @@ pub(crate) fn hold_drawable_fetches(window: &dyn PlatformWindow) -> Result<Drawa
             .drawable_acquisition
             .hold_fetches(),
     ))
+}
+
+#[cfg(feature = "test-support")]
+pub(crate) fn set_glass_hold(window: &dyn PlatformWindow, hold: std::time::Duration) -> Result<()> {
+    test_window_state(window)?.lock().glass_hold = hold;
+    Ok(())
 }
 
 #[cfg(feature = "test-support")]

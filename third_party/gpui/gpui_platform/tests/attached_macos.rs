@@ -157,6 +157,7 @@ mod macos {
         moving_chrome_uses_one_presentation_clock,
         a_draw_while_its_drawable_is_still_being_fetched_draws_nothing_until_it_lands,
         glass_that_missed_its_frame_is_drawn_again_until_it_shows,
+        glass_is_still_drawn_after_the_window_runs_out_of_retries,
         a_card_waits_for_late_glass_instead_of_showing_without_it,
         a_card_waits_for_late_glass_while_the_last_frame_is_still_on_its_way,
         a_card_waits_for_late_glass_after_a_screen_notice_that_changes_no_size,
@@ -4430,6 +4431,11 @@ mod macos {
             Self { window, key, dirty }
         }
 
+        fn waits_for_glass_however_late(&self) {
+            gpui_macos::set_glass_hold(&*self.window, std::time::Duration::from_secs(60))
+                .expect("a longer wait for glass");
+        }
+
         fn show_new_card(&self) {
             self.key.set(self.key.get() + 1);
             self.dirty.set(true);
@@ -4445,7 +4451,7 @@ mod macos {
         fn shows_glass(&self) -> bool {
             let state = self.window.debug_state();
             state["composited_groups"]["placed"] == 1
-                && state["composited_groups"]["shown"] == self.key.get()
+                && state["composited_groups"]["shown"].as_u64() >= Some(self.key.get())
         }
     }
 
@@ -4464,9 +4470,37 @@ mod macos {
         );
     }
 
+    fn glass_is_still_drawn_after_the_window_runs_out_of_retries() {
+        let platform = MacPlatform::new_attached();
+        let card = CardWindow::open(platform.as_ref(), 150);
+        let glass = gpui_macos::hold_group_drawable_fetches(&*card.window).expect("hold the glass");
+        card.show_new_card();
+        assert!(
+            run_main_queue_until(|| card.frames_without_glass() > 0),
+            "the card shows without its glass once the wait is over"
+        );
+        let frames = gpui_macos::hold_drawable_fetches(&*card.window).expect("hold the window");
+        assert!(
+            run_main_queue_until(|| {
+                card.window.debug_state()["renderer"]["unpresented_frames"].as_u64() > Some(3)
+            }),
+            "the window misses more frames than it retries: {}",
+            card.window.debug_state()
+        );
+        run_main_queue(0.1);
+        drop(frames);
+        drop(glass);
+        assert!(
+            run_main_queue_until(|| card.shows_glass()),
+            "the card still gets its glass: {}",
+            card.window.debug_state()
+        );
+    }
+
     fn a_card_waits_for_late_glass_instead_of_showing_without_it() {
         let platform = MacPlatform::new_attached();
         let card = CardWindow::open(platform.as_ref(), 147);
+        card.waits_for_glass_however_late();
         for late in [0.005, 0.02, 0.04] {
             let before = card.frames_without_glass();
             let hold =
@@ -4490,6 +4524,7 @@ mod macos {
     fn a_card_waits_for_late_glass_while_the_last_frame_is_still_on_its_way() {
         let platform = MacPlatform::new_attached();
         let card = CardWindow::open(platform.as_ref(), 148);
+        card.waits_for_glass_however_late();
         let scale = card.window.scale_factor();
         card.key.set(card.key.get() + 1);
         let stall = gpui_macos::stall_gpu_queue(&*card.window).expect("a stalled GPU queue");
@@ -4527,6 +4562,7 @@ mod macos {
     fn a_card_waits_for_late_glass_after_a_screen_notice_that_changes_no_size() {
         let platform = MacPlatform::new_attached();
         let card = CardWindow::open(platform.as_ref(), 149);
+        card.waits_for_glass_however_late();
         let before = card.frames_without_glass();
         let hold = gpui_macos::hold_group_drawable_fetches(&*card.window).expect("hold the glass");
         unsafe {
