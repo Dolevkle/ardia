@@ -112,7 +112,7 @@ mod underlay;
 mod visual_effect;
 
 pub(crate) const WINDOW_STATE_IVAR: &CStr = c"windowState";
-use drawable_budget::PRESENT_RETRIES;
+use drawable_budget::{GLASS_HOLD, PRESENT_RETRIES};
 
 static RESTORES_WORKSPACE_AT_LAUNCH_DEFAULT: Once = Once::new();
 
@@ -872,7 +872,9 @@ pub(crate) struct MacWindowState {
     #[cfg(feature = "test-support")]
     frame_fallback_served: u32,
     unpresented_frames: u32,
-    owes_glass: bool,
+    glass_due: Option<std::time::Instant>,
+    held_drawable: Option<frame_drawable::Drawable>,
+    frames_without_glass: u64,
     unavailable_drawables: u64,
     layouts_held_for_present: u64,
     pending_drawable_size: Option<Size<DevicePixels>>,
@@ -1558,6 +1560,11 @@ impl MacWindowState {
         }
     }
 
+    fn waits_for_glass(&self) -> bool {
+        self.glass_due
+            .is_some_and(|due| std::time::Instant::now() < due)
+    }
+
     fn is_occlusion_visible(&self) -> bool {
         counts_as_occlusion_visible(
             self.native_window()
@@ -1569,6 +1576,7 @@ impl MacWindowState {
 
     fn park_drawables(&mut self) {
         self.idle_park_task.take();
+        self.held_drawable.take();
         drawable_parking::park_layer(
             &mut self.drawable_parking,
             &mut self.renderer,
@@ -2206,7 +2214,9 @@ impl MacWindow {
                 #[cfg(feature = "test-support")]
                 frame_fallback_served: 0,
                 unpresented_frames: 0,
-                owes_glass: false,
+                glass_due: None,
+                held_drawable: None,
+                frames_without_glass: 0,
                 unavailable_drawables: 0,
                 layouts_held_for_present: 0,
                 pending_drawable_size: None,
@@ -2535,24 +2545,46 @@ impl MacWindow {
             this.pending_material_motion = onset;
             this.renderer.set_presents_with_transaction(true);
         }
+        let held = this.held_drawable.take().filter(|_| !link_callback);
         drop(this);
-        let drawable = self.usable_drawable(frame_drawable::next_drawable(&self.0));
+        let drawable = held.map_or_else(
+            || frame_drawable::next_drawable(&self.0),
+            frame_drawable::FrameDrawable::Acquired,
+        );
+        let drawable = self.usable_drawable(drawable);
         let composited = if onset && !chrome_transaction {
             composited_groups::Prepared::none()
         } else {
             self.prepare_composited(&groups, &drawable)
         };
         let mut this = self.0.lock();
-        this.owes_glass = composited.groups.len() < groups.len()
-            && !this.renderer.records_frames()
-            && this
-                .frame_pixels()
-                .is_some_and(|size| composited.missing_visible_glass(&groups, size));
-        if this.owes_glass && this.in_frame_callback && this.unpresented_frames < PRESENT_RETRIES {
-            this.renderer.set_frame_drawable(None);
-            this.frame_drawable_discarded = true;
-            this.unpresented_frames += 1;
-            return false;
+        let has_drawable = !matches!(drawable, frame_drawable::FrameDrawable::Unavailable);
+        if has_drawable {
+            let owes_glass = composited.groups.len() < groups.len()
+                && !this.renderer.records_frames()
+                && this
+                    .frame_pixels()
+                    .is_some_and(|size| composited.missing_visible_glass(&groups, size));
+            let hold_until = std::time::Instant::now() + GLASS_HOLD;
+            this.glass_due = owes_glass.then(|| this.glass_due.unwrap_or(hold_until));
+            let resizes = needs_full_layout || this.native_window().inLiveResize();
+            let retries = this.in_frame_callback || (this.in_commit_frame && !resizes);
+            if retries && this.waits_for_glass() {
+                this.renderer.set_frame_drawable(None);
+                this.frame_drawable_discarded |= this.in_frame_callback;
+                this.unpresented_frames = this.unpresented_frames.max(1);
+                if let frame_drawable::FrameDrawable::Acquired(acquired) = drawable {
+                    this.held_drawable = Some(acquired);
+                }
+                if presents_material_changes && !onset {
+                    this.renderer.set_presents_with_transaction(false);
+                    if restart_link {
+                        this.start_display_link(&self.0);
+                    }
+                }
+                return false;
+            }
+            this.frames_without_glass += u64::from(owes_glass);
         }
         let draws_into_link_drawable =
             link_callback && matches!(drawable, frame_drawable::FrameDrawable::Supplied);
@@ -4055,12 +4087,13 @@ impl PlatformWindow for MacWindow {
     }
 
     fn awaits_presentation(&self) -> bool {
-        (1..=PRESENT_RETRIES).contains(&self.0.lock().unpresented_frames)
+        let lock = self.0.lock();
+        (1..=PRESENT_RETRIES).contains(&lock.unpresented_frames) || lock.waits_for_glass()
     }
 
     fn presented_stale_format(&self) -> bool {
         let lock = self.0.lock();
-        lock.owes_glass || lock.renderer.presented_stale_format()
+        lock.glass_due.is_some() || lock.renderer.presented_stale_format()
     }
 
     fn films_while_hidden(&self) -> bool {
@@ -4183,6 +4216,7 @@ impl PlatformWindow for MacWindow {
                 "material_change_presents": state.material_change_presents,
                 "transaction_presents_handed_off": state.renderer.transaction_presents_handed_off(),
                 "unpresented_frames": state.unpresented_frames,
+                "frames_without_glass": state.frames_without_glass,
                 "unavailable_drawables": state.unavailable_drawables,
                 "drawable_acquisition_pending": state.drawable_acquisition.is_pending(),
                 "presentation_required": state.commit_request.requested(),

@@ -2,6 +2,7 @@ use std::{task::Poll, time::Duration};
 
 pub(super) const PRESENT_RETRIES: u32 = 3;
 pub(super) const FRAME_DRAWABLE_WAIT: Duration = Duration::from_micros(1500);
+pub(super) const GLASS_HOLD: Duration = Duration::from_millis(100);
 const COLD_DRAWABLE_WAIT: Duration = Duration::from_millis(17);
 const MAX_STARTUP_DRAWS: u8 = 16;
 

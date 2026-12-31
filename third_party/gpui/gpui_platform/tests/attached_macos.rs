@@ -157,6 +157,7 @@ mod macos {
         moving_chrome_uses_one_presentation_clock,
         a_draw_while_its_drawable_is_still_being_fetched_draws_nothing_until_it_lands,
         glass_that_missed_its_frame_is_drawn_again_until_it_shows,
+        a_card_waits_for_late_glass_instead_of_showing_without_it,
         own_window_presents_native_view_motion_with_the_transaction,
         own_window_shows_fading_materials_at_their_own_alpha,
         own_window_fades_a_material_and_its_content_as_one_layer,
@@ -4467,6 +4468,34 @@ mod macos {
             "a card drawn without its glass gets it once the glass lands: {}",
             card.window.debug_state()
         );
+    }
+
+    fn a_card_waits_for_late_glass_instead_of_showing_without_it() {
+        let platform = MacPlatform::new_attached();
+        let card = CardWindow::open(platform.as_ref(), 147);
+        for late in [0.005, 0.02, 0.04] {
+            let without_glass = || {
+                card.window.debug_state()["renderer"]["frames_without_glass"]
+                    .as_u64()
+                    .expect("the window counts frames it drew without their glass")
+            };
+            let before = without_glass();
+            let hold =
+                gpui_macos::hold_group_drawable_fetches(&*card.window).expect("hold the glass");
+            card.show_new_card();
+            run_main_queue(late);
+            drop(hold);
+            assert!(
+                run_main_queue_until(|| card.shows_glass()),
+                "the card shows once its glass lands {late} s late: {}",
+                card.window.debug_state()
+            );
+            assert_eq!(
+                without_glass(),
+                before,
+                "no frame shows the card without its glass, {late} s late"
+            );
+        }
     }
 
     fn moving_chrome_uses_one_presentation_clock() {
