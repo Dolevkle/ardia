@@ -4445,6 +4445,18 @@ mod macos {
             self.window.draw_with_next_commit();
         }
 
+        fn widen(&self) {
+            let ns_window = gpui_ns_window(&*self.window);
+            unsafe {
+                let frame: Rect = msg_send![ns_window, frame];
+                let grown = Rect {
+                    width: frame.width + 40.,
+                    ..frame
+                };
+                let _: () = msg_send![ns_window, setFrame: grown, display: Bool::NO];
+            }
+        }
+
         fn frames_without_glass(&self) -> u64 {
             self.window.debug_state()["renderer"]["frames_without_glass"]
                 .as_u64()
@@ -4488,6 +4500,7 @@ mod macos {
             "the card shows without its glass once the wait is over"
         );
         let frames = gpui_macos::hold_drawable_fetches(&*card.window).expect("hold the window");
+        card.widen();
         assert!(
             run_main_queue_until(|| {
                 card.window.debug_state()["renderer"]["unpresented_frames"].as_u64() > Some(3)
@@ -4523,15 +4536,7 @@ mod macos {
         let hold = gpui_macos::hold_group_drawable_fetches(&*card.window).expect("hold the glass");
         card.show_new_card();
         run_main_queue(0.02);
-        let ns_window = gpui_ns_window(&*card.window);
-        unsafe {
-            let frame: Rect = msg_send![ns_window, frame];
-            let grown = Rect {
-                width: frame.width + 40.,
-                ..frame
-            };
-            let _: () = msg_send![ns_window, setFrame: grown, display: Bool::NO];
-        }
+        card.widen();
         gpui_macos::wait_for_drawable(&*card.window).expect("a drawable at the new size");
         let scale = card.window.scale_factor();
         assert!(
@@ -4868,6 +4873,7 @@ mod macos {
             .expect("Metal overlay");
         let overlay_layer = unsafe { msg_send![overlay, layer] };
         assert_ne!(bound_surface(layer), bound_surface(overlay_layer));
+        let hold = gpui_macos::hold_drawable_fetches(&*window).expect("hold drawable fetches");
         for x in [9., 9., -32., -32., 9., 9.] {
             let previous = bound_surface(layer);
             draw(x, true);
@@ -4875,10 +4881,20 @@ mod macos {
             assert!(run_main_queue_until(
                 || window.debug_state()["renderer"]["deferred_presents_pending"] == 0
             ));
+            let state = window.debug_state();
+            assert_eq!(
+                state["renderer"]["drawable_acquisition_pending"], false,
+                "bound chrome frame triggered a CAMetalLayer drawable fetch at {x}"
+            );
+            assert_eq!(
+                state["renderer"]["unavailable_drawables"], 0,
+                "bound chrome frame waited on CAMetalLayer::nextDrawable at {x}"
+            );
             assert_ne!(bound_surface(layer), previous);
             let [r, g, b, _] = capture(mirror_layer_tree(root)).at(400, 300);
             assert!(r > 0.8 && g < 0.2 && b < 0.2, "lost steady pixels at {x}");
         }
+        drop(hold);
     }
 
     fn wait_for_presents(window: &dyn PlatformWindow) {
